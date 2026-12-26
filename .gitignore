@@ -1,0 +1,22 @@
+# Локальное окружение и тяжёлые данные (не для GitHub)
+python/
+pylib/
+models/
+data/
+out/
+out_chat*/
+out_images/
+__pycache__/
+*.pyc
+*.pyo
+*.log
+
+# Рабочие и приватные файлы
+web_chats.json
+web_cache.json
+chat_memory.json
+*.tmp
+*.bak
+*.orig
+.DS_Store
+Thumbs.db
