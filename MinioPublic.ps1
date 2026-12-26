@@ -51,6 +51,18 @@ function Wait-Public {
   return $false
 }
 
+function Read-SharedText {
+  param([string]$Path)
+  try {
+    if (-not (Test-Path $Path)) { return "" }
+    $fs = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+    try {
+      $sr = New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8)
+      return $sr.ReadToEnd()
+    } finally { $fs.Dispose() }
+  } catch { return "" }
+}
+
 function Show-LogTail {
   param([string]$Path, [int]$Lines = 14)
   try {
@@ -124,14 +136,13 @@ try {
     -RedirectStandardOutput $cfOut -RedirectStandardError $cfErr -WindowStyle Hidden -PassThru
 
   $publicUrl = $null
-  $deadline = (Get-Date).AddSeconds(50)
+  $deadline = (Get-Date).AddSeconds(90)
   while ((Get-Date) -lt $deadline) {
     if ($tunnelProc.HasExited) { break }
     Start-Sleep -Milliseconds 500
-    $text = ""
-    try {
-      if (Test-Path $cfErr) { $text = [System.IO.File]::ReadAllText($cfErr) }
-    } catch {}
+    # cloudflared пишет баннер с адресом в stderr; читаем файл в режиме shared,
+    # потому что процесс ещё держит его открытым.
+    $text = (Read-SharedText -Path $cfErr) + "`n" + (Read-SharedText -Path $cfOut)
     $m = [regex]::Match($text, 'https://[a-z0-9-]+\.trycloudflare\.com')
     if ($m.Success) { $publicUrl = $m.Value; break }
   }
