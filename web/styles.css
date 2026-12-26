@@ -1197,3 +1197,87 @@ svg {
     scroll-behavior: auto !important;
   }
 }
+
+/* ==========================================================================
+   Minio 2.1 «Жёлтое солнце»: фирменная тема, аватар-солнце, архив 200K
+   ========================================================================== */
+:root,
+[data-theme="dark"] {
+  --bg: #0f0e0a;
+  --bg-soft: #15130d;
+  --sidebar: #0b0a07;
+  --surface: #1a1812;
+  --surface-2: #242117;
+  --surface-3: #302b1d;
+  --border: rgba(255, 214, 90, 0.14);
+  --border-strong: rgba(255, 214, 90, 0.28);
+  --text: #f4f0e4;
+  --text-2: #b6ae97;
+  --text-3: #7f7866;
+  --accent: #ffd21f;
+  --accent-2: #ff9f0a;
+  --accent-soft: rgba(255, 210, 31, 0.14);
+  --accent-soft-2: rgba(255, 159, 10, 0.16);
+  --accent-text: #ffdd55;
+  --user-bubble: #2c2818;
+  --user-bubble-border: rgba(255, 210, 31, 0.22);
+  --active-item: rgba(255, 210, 31, 0.14);
+  --code-inline: rgba(255, 210, 31, 0.14);
+  --toast-bg: #2a2618;
+  --welcome-glow: rgba(255, 196, 0, 0.32);
+  --accent-contrast: #1b1607;
+}
+[data-theme="light"] {
+  --bg: #fffdf5;
+  --bg-soft: #fff8e3;
+  --sidebar: #fff4cf;
+  --surface: #fff9e8;
+  --surface-2: #fff1c7;
+  --surface-3: #ffe7a3;
+  --border: rgba(120, 85, 0, 0.14);
+  --border-strong: rgba(120, 85, 0, 0.26);
+  --text: #241d0c;
+  --text-2: #6b5a31;
+  --text-3: #978553;
+  --accent: #f5b400;
+  --accent-2: #ff8a00;
+  --accent-soft: rgba(245, 180, 0, 0.16);
+  --accent-soft-2: rgba(255, 138, 0, 0.14);
+  --accent-text: #9a6500;
+  --user-bubble: #fff0b8;
+  --user-bubble-border: rgba(160, 105, 0, 0.2);
+  --active-item: rgba(245, 180, 0, 0.2);
+  --toast-bg: #2a2312;
+  --welcome-glow: rgba(255, 180, 0, 0.3);
+  --accent-contrast: #241d0c;
+}
+.brand-logo { box-shadow: 0 6px 20px rgba(255, 190, 0, 0.3); background: #1a2a52; }
+.brand-logo img { width: 100%; height: 100%; display: block; }
+.brand-name em { background: linear-gradient(120deg, #ffd21f, #ff8a00); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.welcome-logo { background: #1a2a52; box-shadow: 0 16px 46px var(--welcome-glow), 0 0 0 4px rgba(255, 210, 31, 0.16); }
+.welcome-logo img { width: 100%; height: 100%; display: block; }
+.user-avatar { background: linear-gradient(135deg, #ffd21f, #ff9f0a); color: #2b1d00; box-shadow: 0 4px 14px rgba(255, 196, 0, 0.32); }
+.msg .avatar { background: var(--surface-2); box-shadow: 0 5px 16px rgba(0, 0, 0, 0.22); overflow: hidden; }
+.msg .avatar.assistant-avatar { background: #1a2a52; box-shadow: 0 5px 16px rgba(255, 190, 0, 0.3); }
+.msg .avatar.assistant-avatar img { width: 100%; height: 100%; display: block; }
+.msg .avatar.user-avatar svg { width: 17px; height: 17px; stroke: currentColor; stroke-width: 2; fill: none; }
+.btn-primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: var(--accent-contrast); font-weight: 700; }
+.new-chat-btn { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: var(--accent-contrast); font-weight: 700; }
+.new-chat-btn svg { stroke: currentColor; }
+.send-btn:not(:disabled) { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: var(--accent-contrast); }
+.topbar-chip.archive-chip { color: #7a5200; background: linear-gradient(135deg, #ffe36b, #ffc02e); border-color: rgba(122, 82, 0, 0.25); }
+[data-theme="dark"] .topbar-chip.archive-chip { color: #ffe27a; background: linear-gradient(135deg, rgba(255, 210, 31, 0.18), rgba(255, 159, 10, 0.14)); border-color: rgba(255, 210, 31, 0.28); }
+.btn-sm { height: 32px; padding: 0 12px; font-size: 12.5px; border-radius: 9px; }
+.update-bar {
+  position: fixed; left: 50%; bottom: 100px; transform: translateX(-50%);
+  z-index: 210; display: flex; align-items: center; gap: 10px;
+  max-width: calc(100vw - 28px); padding: 10px 12px 10px 16px;
+  border-radius: 14px; background: var(--toast-bg); color: #fff;
+  border: 1px solid rgba(255, 210, 31, 0.35); box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+  font-size: 13px;
+}
+.update-bar .update-text { line-height: 1.4; }
+.update-bar .btn-ghost { color: inherit; background: transparent; border: 1px solid rgba(255, 255, 255, 0.2); }
+.update-bar .btn-ghost:hover { background: rgba(255, 255, 255, 0.08); }
+@media (max-width: 900px) { .topbar-chip.archive-chip { display: inline-block; font-size: 10px; padding: 3px 7px; } }
+@media (max-width: 520px) { .update-bar { bottom: 88px; flex-wrap: wrap; justify-content: flex-end; } .topbar-chip.archive-chip { display: none; } }

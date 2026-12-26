@@ -36,6 +36,7 @@
     deviceBadge: $('deviceBadge'),
     statusDot: $('statusDot'),
     loraBadge: $('loraBadge'),
+    archiveBadge: $('archiveBadge'),
     settingsBtnTop: $('settingsBtnTop'),
     themeBtnTop: $('themeBtnTop'),
     chatScroll: $('chatScroll'),
@@ -63,6 +64,13 @@
     infoParams: $('infoParams'),
     infoDevice: $('infoDevice'),
     infoBlock: $('infoBlock'),
+    infoArchive: $('infoArchive'),
+    infoVersion: $('infoVersion'),
+    updateCheckBtn: $('updateCheckBtn'),
+    updateBar: $('updateBar'),
+    updateText: $('updateText'),
+    updateReloadBtn: $('updateReloadBtn'),
+    updateCloseBtn: $('updateCloseBtn'),
     memoryModal: $('memoryModal'),
     memoryName: $('memoryName'),
     memoryFacts: $('memoryFacts'),
@@ -371,6 +379,13 @@
   }
 
   /* ------------------------------ status UI ---------------------------- */
+  function formatK(n) {
+    n = Number(n) || 0;
+    if (n >= 1000000) return (n / 1000000).toFixed(1).replace('.', ',') + 'M';
+    if (n >= 1000) return Math.round(n / 1000) + 'K';
+    return String(n);
+  }
+
   function updateStatus(st) {
     if (!st) return;
     state.status = st;
@@ -408,7 +423,22 @@
     const displayName = nm || 'Пользователь';
     els.profileName.textContent = displayName;
     els.profileAvatar.textContent = (displayName[0] || 'M').toUpperCase();
-    els.profileModel.textContent = 'Minio ' + mln + 'M · ' + (dev.includes('cuda') ? 'GPU' : 'CPU') + ' · локально';
+    els.profileModel.textContent = 'Minio ' + mln + 'M · ' + (dev.includes('cuda') ? 'GPU' : 'CPU') + (st.public ? ' · онлайн' : ' · локально');
+    const ar = st.archive || {};
+    const arTokens = Number(ar.tokens) || 0;
+    const arMax = Number(ar.max_tokens) || 200000;
+    if (els.archiveBadge) {
+      els.archiveBadge.textContent = 'Архив ' + formatK(arTokens) + ' / 200K';
+      els.archiveBadge.title = 'Долгая память: ≈' + arTokens.toLocaleString('ru-RU') + ' из ' + arMax.toLocaleString('ru-RU') +
+        ' токенов, фрагментов: ' + (Number(ar.pairs) || 0) + '. Архив ищет нужные старые реплики и добавляет их в контекст.';
+    }
+    if (els.infoArchive) {
+      els.infoArchive.textContent = '≈' + arTokens.toLocaleString('ru-RU') + ' / ' + arMax.toLocaleString('ru-RU') + ' токенов';
+    }
+    if (els.infoVersion) {
+      els.infoVersion.textContent = (st.version ? 'v' + st.version : '—') + (st.public ? ' · публичная' : ' · локальная');
+    }
+    if (els.updateCheckBtn) els.updateCheckBtn.hidden = !!st.public;
     if (nm) {
       els.memorySummary.textContent = nm + ' · ' + facts.length + ' ' + plural(facts.length, 'факт', 'факта', 'фактов');
     } else if (facts.length) {
@@ -579,8 +609,13 @@
 
   function assistantAvatar() {
     const av = document.createElement('div');
-    av.className = 'avatar';
-    av.innerHTML = SVG.spark;
+    av.className = 'avatar assistant-avatar';
+    const img = document.createElement('img');
+    img.src = '/static/avatar.svg';
+    img.alt = 'Минио';
+    img.width = 32;
+    img.height = 32;
+    av.appendChild(img);
     return av;
   }
 
@@ -1145,6 +1180,48 @@
         }
       }
     });
+
+    if (els.updateCheckBtn) {
+      els.updateCheckBtn.addEventListener('click', () => checkForUpdates(true));
+    }
+    if (els.updateCloseBtn) {
+      els.updateCloseBtn.addEventListener('click', () => { els.updateBar.hidden = true; });
+    }
+    if (els.updateReloadBtn) {
+      els.updateReloadBtn.addEventListener('click', () => { window.location.reload(); });
+    }
+  }
+
+  /* ------------------------------ updates ------------------------------ */
+  let updateBusy = false;
+  async function checkForUpdates(manual) {
+    if (updateBusy) return;
+    updateBusy = true;
+    if (els.updateCheckBtn) {
+      els.updateCheckBtn.disabled = true;
+      els.updateCheckBtn.textContent = 'Проверяю…';
+    }
+    try {
+      const info = await api('/api/update/check');
+      if (info.update_available) {
+        const sha = info.latest_commit ? ' (' + info.latest_commit + ')' : '';
+        const msg = info.latest_message ? ': ' + info.latest_message : '';
+        els.updateText.textContent = 'Доступно обновление Minio AI' + sha + msg +
+          '. Запусти MinioUpdate.bat — обновятся только файлы программы, а чаты, память, настройки и модель сохранятся.';
+        els.updateBar.hidden = false;
+      } else if (manual) {
+        if (info.error) toast('Не удалось проверить обновление: ' + info.error, true);
+        else toast('У тебя последняя версия Minio AI' + (info.version ? ' (v' + info.version + ')' : ''));
+      }
+    } catch (e) {
+      if (manual) toast('Не удалось проверить обновление: ' + e.message, true);
+    } finally {
+      updateBusy = false;
+      if (els.updateCheckBtn) {
+        els.updateCheckBtn.disabled = false;
+        els.updateCheckBtn.textContent = 'Проверить обновление';
+      }
+    }
   }
 
   /* -------------------------------- init ------------------------------- */
@@ -1162,6 +1239,7 @@
     try {
       const [st, chatsData] = await Promise.all([api('/api/status'), api('/api/chats')]);
       updateStatus(st);
+      if (!st.public) setTimeout(() => checkForUpdates(false), 2500);
       state.chats = chatsData.chats || [];
       state.activeId = chatsData.active || null;
       if (!state.activeId) {

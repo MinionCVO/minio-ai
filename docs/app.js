@@ -18,18 +18,42 @@ const MAX_CTX = 448;
 const TRIM_TO = 280;
 const GEN_TEMP = 0.6;
 const GEN_TOPK = 20;
-const MAX_INPUT_CHARS = 500;
+const MAX_INPUT_CHARS = 700;
+const SITE_VERSION = '2.1.0';
+const ARCHIVE_MAX_TOKENS = 200000;
+const ARCHIVE_PROMPT_TOKENS = 84;
 
 const LS = {
   messages: 'minio.site.messages.v1',
   history: 'minio.site.history.v1',
   theme: 'minio.site.theme',
+  archive: 'minio.site.archive.v1',
+  settings: 'minio.site.settings.v1',
 };
 
 const STAR_SVG = '<svg viewBox="0 0 32 32" width="17" height="17" aria-hidden="true"><path d="M16 2.5c1.3 6.9 5.6 11.2 12.5 12.5C21.6 16.3 17.3 20.6 16 27.5 14.7 20.6 10.4 16.3 3.5 15 10.4 13.7 14.7 9.4 16 2.5Z" fill="currentColor"/></svg>';
+const ASSISTANT_AVATAR_HTML = '<img src="avatar.svg" alt="" width="34" height="34">';
 const USER_SVG = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>';
 const ARROW_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
 const STOP_SVG = '<span class="stop-square" aria-hidden="true"></span>';
+
+const ARCHIVE_STOP = new Set((
+  'и в во не что он на я с со как а то все она так его но да ты к у же вы за бы по ' +
+  'только ее мне было вот от меня еще нет о из ему теперь когда даже ну вдруг ли если ' +
+  'или ни быть был него до вас нибудь опять уж вам сказал ведь там потом себя ничего ей ' +
+  'может они тут где есть надо ней для мы тебя их чем была сам чтоб без будто человек ' +
+  'чего раз тоже себе под жизнь будет ж тогда кто этот того потому этого какой совсем ' +
+  'ним здесь этом один почти мой тем чтобы нее сейчас были куда зачем всех никогда ' +
+  'можно при наконец два об другой хоть после над больше тот через эти нас про всего ' +
+  'них какая много разве три эту моя впрочем хорошо свою этой перед иногда лучше чуть ' +
+  'том нельзя такой им более всегда конечно всю между это чтобы также такая такие каких ' +
+  'the a an of to in is are was were be been am on at for and or but with as by from ' +
+  'this that it its i you he she we they me my your our not no yes do does did have has ' +
+  'had will would can could should about into over than then them there what which who ' +
+  'whom whose when where why how all any both each few more most other some such only own ' +
+  'same so too very just привет приветик здравствуй здравствуйте пока спасибо пожалуйста ' +
+  'hello hi hey thanks thank please okay хорошо ладно давай'
+).split(/\s+/));
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -43,6 +67,21 @@ const els = {
   themeBtn: $('themeBtn'),
   badge: $('modelBadge'),
   badgeText: $('modelBadgeText'),
+  archiveBadge: $('archiveBadge'),
+  settingsBtn: $('settingsBtn'),
+  settingsModal: $('settingsModal'),
+  versionLabel: $('versionLabel'),
+  archiveCounter: $('archiveCounter'),
+  archiveBar: $('archiveBar'),
+  archivePairs: $('archivePairs'),
+  archivePct: $('archivePct'),
+  settingArchive: $('settingArchive'),
+  clearArchiveBtn: $('clearArchiveBtn'),
+  checkUpdateBtn: $('checkUpdateBtn'),
+  updateBar: $('updateBar'),
+  updateText: $('updateText'),
+  updateReloadBtn: $('updateReloadBtn'),
+  updateCloseBtn: $('updateCloseBtn'),
   loadPanel: $('loadPanel'),
   loadLabel: $('loadLabel'),
   loadPct: $('loadPct'),
@@ -57,6 +96,8 @@ const els = {
 const state = {
   messages: [],
   history: [],
+  archive: [],
+  archiveEnabled: true,
   ready: false,
   busy: false,
   stopRequested: false,
@@ -205,6 +246,128 @@ function sampleNext(logits, temperature, topK) {
   return order[0];
 }
 
+/* ------------------- архив долгой памяти 200K (RAG) ------------------- */
+function estimateTokens(text) {
+  return Math.max(1, Math.ceil(String(text || '').length / 3.3));
+}
+function pairCost(p) {
+  return estimateTokens(p.q) + estimateTokens(p.a);
+}
+function trimArchive(pairs) {
+  const kept = [];
+  let total = 0;
+  for (let i = pairs.length - 1; i >= 0; i--) {
+    const cost = pairCost(pairs[i]);
+    if (total + cost > ARCHIVE_MAX_TOKENS) break;
+    kept.push(pairs[i]);
+    total += cost;
+  }
+  kept.reverse();
+  return kept;
+}
+function archiveStats() {
+  let tokens = 0;
+  for (const p of state.archive) tokens += pairCost(p);
+  return {
+    tokens,
+    pairs: state.archive.length,
+    usedPct: Math.min(100, (100 * tokens) / ARCHIVE_MAX_TOKENS),
+  };
+}
+function archiveFromMessages(msgs) {
+  const pairs = [];
+  for (let i = 0; i < msgs.length - 1; i++) {
+    const u = msgs[i];
+    const a = msgs[i + 1];
+    if (u.role !== 'user' || a.role !== 'assistant' || !u.text || !a.text) continue;
+    if (isArchiveQuestion(u.text)) continue;
+    pairs.push({ q: u.text, a: a.text, t: a.time || u.time || Date.now() });
+    i++;
+  }
+  return trimArchive(pairs);
+}
+function persistArchive() {
+  let arr = state.archive;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      localStorage.setItem(LS.archive, JSON.stringify(arr));
+      state.archive = arr;
+      return;
+    } catch (e) {
+      if (arr.length < 2) return;
+      arr = arr.slice(Math.ceil(arr.length / 5));
+    }
+  }
+}
+function persistSettings() {
+  try {
+    localStorage.setItem(LS.settings, JSON.stringify({ archiveEnabled: state.archiveEnabled }));
+  } catch (e) { /* не критично */ }
+}
+function normTerms(text) {
+  const low = String(text || '').toLowerCase().replace(/ё/g, 'е');
+  const out = new Set();
+  for (const w of low.match(/[a-zа-я0-9]+/g) || []) {
+    if (w.length < 3 || ARCHIVE_STOP.has(w)) continue;
+    out.add(w.length > 5 ? w.slice(0, 5) : w);
+  }
+  return out;
+}
+function retrieveArchive(query, k = 2) {
+  if (!state.archiveEnabled) return [];
+  const qterms = normTerms(query);
+  if (!qterms.size || !state.archive.length) return [];
+  const qlow = String(query || '').toLowerCase().trim();
+  const scored = [];
+  state.archive.forEach((p, idx) => {
+    const qs = normTerms(p.q);
+    const as = normTerms(p.a);
+    let score = 0;
+    for (const t of qterms) {
+      if (qs.has(t)) score += 3;
+      if (as.has(t)) score += 1;
+    }
+    if (score <= 0) return;
+    if (qlow.length >= 5 && (p.q.toLowerCase().includes(qlow) || p.a.toLowerCase().includes(qlow))) score += 4;
+    score += (idx / Math.max(1, state.archive.length)) * 0.2;
+    scored.push([score, idx, p]);
+  });
+  scored.sort((x, y) => (y[0] - x[0]) || (y[1] - x[1]));
+  return scored.slice(0, k).map((x) => x[2]);
+}
+function isArchiveQuestion(text) {
+  const low = String(text || '').toLowerCase().replace(/ё/g, 'е');
+  return /(?:что|о чем|о чём)\s+(?:я|мы)\s+(?:говорил|писа|спрашивал|обсуждал|рассказывал|упоминал)|найди в (?:архиве|истории|памяти)|поиск по (?:архиву|истории|памяти)|что было в (?:архиве|истории|памяти)/.test(low);
+}
+function clipText(s, max) {
+  const clean = String(s || '').replace(/\s+/g, ' ').trim();
+  return clean.length > max ? clean.slice(0, max).trimEnd() + '…' : clean;
+}
+function formatArchiveAnswer(hits) {
+  const lines = ['Нашёл в архиве памяти (до 200 000 токенов):'];
+  hits.forEach((h, i) => {
+    lines.push((i + 1) + '. Ты: «' + clipText(h.q, 140) + '»\n   Минио: «' + clipText(h.a, 260) + '»');
+  });
+  return lines.join('\n');
+}
+function buildArchivePrefix(hits, tok) {
+  if (!hits.length) return [];
+  let text = '';
+  for (const h of hits.slice().reverse()) {
+    text += '> ' + clipText(h.q, 140) + '\n< ' + clipText(h.a, 220) + '\n';
+  }
+  let ids = tok.encode(text);
+  if (ids.length > ARCHIVE_PROMPT_TOKENS) ids = ids.slice(-ARCHIVE_PROMPT_TOKENS);
+  return ids;
+}
+function addArchivePair(q, a) {
+  if (!q || !a) return;
+  state.archive.push({ q: String(q).slice(0, 900), a: String(a).slice(0, 1600), t: Date.now() });
+  if (state.archive.length > 1200) state.archive = trimArchive(state.archive);
+  persistArchive();
+  updateArchiveUI();
+}
+
 /* ----------------------------- storage ------------------------------- */
 function loadState() {
   try {
@@ -219,13 +382,48 @@ function loadState() {
       state.history = hist.length > MAX_CTX ? hist.slice(-MAX_CTX) : hist;
     }
   } catch (e) { state.history = []; }
+  try {
+    const raw = localStorage.getItem(LS.archive);
+    const arr = raw === null ? null : JSON.parse(raw);
+    if (Array.isArray(arr)) {
+      state.archive = trimArchive(arr.filter((p) => p && typeof p.q === 'string' && typeof p.a === 'string' && p.q && p.a));
+    } else {
+      // Обновление со старой версии: собираем архив из уже сохранённых сообщений.
+      state.archive = archiveFromMessages(state.messages);
+    }
+  } catch (e) { state.archive = archiveFromMessages(state.messages); }
+  try {
+    const s = JSON.parse(localStorage.getItem(LS.settings) || '{}');
+    if (s && typeof s.archiveEnabled === 'boolean') state.archiveEnabled = s.archiveEnabled;
+  } catch (e) { /* по умолчанию архив включён */ }
 }
 
 function persist() {
   try {
-    localStorage.setItem(LS.messages, JSON.stringify(state.messages.slice(-80).map((m) => ({ role: m.role, text: m.text, time: m.time }))));
+    localStorage.setItem(LS.messages, JSON.stringify(state.messages.slice(-200).map((m) => ({ role: m.role, text: m.text, time: m.time }))));
     localStorage.setItem(LS.history, JSON.stringify(state.history.slice(-512)));
   } catch (e) { /* хранилище переполнено или недоступно — не критично */ }
+}
+
+function formatK(n) {
+  n = Number(n) || 0;
+  if (n >= 1000000) return (n / 1000000).toFixed(1).replace('.', ',') + 'M';
+  if (n >= 10000) return Math.round(n / 1000) + 'K';
+  if (n >= 1000) return (n / 1000).toFixed(1).replace('.', ',').replace(',0', '') + 'K';
+  return String(n);
+}
+
+function updateArchiveUI() {
+  const st = archiveStats();
+  if (els.archiveBadge) {
+    els.archiveBadge.textContent = 'Архив ' + formatK(st.tokens) + ' / 200K';
+    els.archiveBadge.title = 'Долгая память: ≈' + st.tokens.toLocaleString('ru-RU') + ' из 200 000 токенов, фрагментов: ' +
+      st.pairs + '. Архив ищет нужные старые реплики и добавляет их в контекст.';
+  }
+  if (els.archiveCounter) els.archiveCounter.textContent = st.tokens.toLocaleString('ru-RU') + ' / 200 000 токенов';
+  if (els.archiveBar) els.archiveBar.style.width = Math.max(st.tokens ? 1.5 : 0, st.usedPct).toFixed(1) + '%';
+  if (els.archivePairs) els.archivePairs.textContent = st.pairs.toLocaleString('ru-RU');
+  if (els.archivePct) els.archivePct.textContent = (st.usedPct < 0.1 && st.tokens ? '<0,1' : st.usedPct.toFixed(1).replace('.', ',')) + '%';
 }
 
 /* ----------------------------- UI helpers ----------------------------- */
@@ -309,8 +507,8 @@ function messageNode(m, idx) {
   row.dataset.index = String(idx);
 
   const avatar = document.createElement('div');
-  avatar.className = 'avatar';
-  avatar.innerHTML = m.role === 'assistant' ? STAR_SVG : USER_SVG;
+  avatar.className = 'avatar' + (m.role === 'assistant' ? ' assistant-avatar' : '');
+  avatar.innerHTML = m.role === 'assistant' ? ASSISTANT_AVATAR_HTML : USER_SVG;
 
   const body = document.createElement('div');
   body.className = 'msg-body';
@@ -549,11 +747,32 @@ async function sendMessage(rawText) {
   updateSendState();
   scrollBottom(true);
 
+  /* «Что я говорил про …?» — прямой ответ из архива 200K, без генерации. */
+  if (isArchiveQuestion(text)) {
+    const hits = retrieveArchive(text, 3);
+    const reply = hits.length
+      ? formatArchiveAnswer(hits)
+      : 'В архиве памяти (до 200 000 токенов) пока нет подходящих фрагментов. Архив пополняется по мере общения — просто расскажи или спроси, и я запомню.';
+    asstMsg.text = reply;
+    asstMsg.time = Date.now();
+    delete asstMsg.pending;
+    state.busy = false;
+    persist();
+    renderMessages();
+    scrollBottom(false);
+    updateSendState();
+    focusInput();
+    showToast(hits.length ? 'Ответ из архива памяти' : 'В архиве пока пусто');
+    return;
+  }
+
   try {
     const tok = state.tok;
     const engine = state.engine;
     const nlId = tok.nlId;
-    const promptIds = tok.encode('> ' + text + '\n<');
+    const hits = retrieveArchive(text, 2);
+    const archiveIds = buildArchivePrefix(hits, tok);
+    const promptIds = archiveIds.concat(tok.encode('> ' + text + '\n<'));
     await prepareCacheAndFeed(promptIds);
     if (state.stopRequested) throw new Error('__stopped__');
 
@@ -588,6 +807,7 @@ async function sendMessage(rawText) {
     asstMsg.text = finalText;
     asstMsg.time = Date.now();
     delete asstMsg.pending;
+    if (!state.stopRequested) addArchivePair(text, finalText);
   } catch (err) {
     console.error('[Minio AI] generation error', err);
     state.cacheValid = false;
@@ -607,6 +827,107 @@ async function sendMessage(rawText) {
     scrollBottom(false);
     updateSendState();
     focusInput();
+  }
+}
+
+/* ------------------------ settings + PWA updates ----------------------- */
+function openSettings() {
+  updateArchiveUI();
+  els.settingArchive.checked = state.archiveEnabled;
+  els.settingsModal.hidden = false;
+}
+function closeSettings() {
+  els.settingsModal.hidden = true;
+}
+
+let swRegistration = null;
+let waitingWorker = null;
+let reloadingForUpdate = false;
+
+function showUpdateBar(worker, text) {
+  waitingWorker = worker || waitingWorker;
+  els.updateText.textContent = text || 'Доступно обновление сайта Minio AI. Чаты и архив сохранятся.';
+  els.updateBar.hidden = false;
+}
+
+function waitForInstalledWorker(reg, timeoutMs = 6000) {
+  return new Promise((resolve) => {
+    const started = performance.now();
+    const tick = () => {
+      if (reg.waiting) return resolve(reg.waiting);
+      const ins = reg.installing;
+      if (ins) {
+        ins.addEventListener('statechange', () => {
+          if (ins.state === 'installed' && reg.waiting) resolve(reg.waiting);
+          else if (ins.state === 'redundant') resolve(null);
+        }, { once: true });
+      }
+      if (performance.now() - started > timeoutMs) return resolve(reg.waiting || null);
+      setTimeout(tick, 250);
+    };
+    tick();
+  });
+}
+
+async function initPWA() {
+  if (!('serviceWorker' in navigator)) return;
+  try {
+    const reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
+    swRegistration = reg;
+    if (reg.waiting) showUpdateBar(reg.waiting);
+    reg.addEventListener('updatefound', () => {
+      const nw = reg.installing;
+      if (!nw) return;
+      nw.addEventListener('statechange', () => {
+        if (nw.state === 'installed' && navigator.serviceWorker.controller) showUpdateBar(nw);
+      });
+    });
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (reloadingForUpdate) {
+        reloadingForUpdate = false;
+        window.location.reload();
+      }
+    });
+    // Тихая проверка обновлений: при возврате на вкладку и раз в 30 минут.
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) reg.update().catch(() => {});
+    });
+    setInterval(() => { if (!document.hidden) reg.update().catch(() => {}); }, 30 * 60 * 1000);
+  } catch (e) {
+    console.warn('[Minio AI] service worker:', e);
+  }
+}
+
+async function checkUpdatesManually() {
+  if (!('serviceWorker' in navigator)) {
+    showToast('Автообновление сайта не поддерживается этим браузером', true);
+    return;
+  }
+  const btn = els.checkUpdateBtn;
+  if (btn) { btn.disabled = true; btn.textContent = 'Проверяю…'; }
+  try {
+    let reg = swRegistration || await navigator.serviceWorker.getRegistration();
+    if (!reg) {
+      reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
+      swRegistration = reg;
+    }
+    if (reg.waiting) {
+      showUpdateBar(reg.waiting);
+      showToast('Доступно обновление — нажми «Перезагрузить»');
+      return;
+    }
+    await reg.update();
+    const worker = await waitForInstalledWorker(reg, 6000);
+    if (worker) {
+      showUpdateBar(worker);
+      showToast('Доступно обновление Minio AI');
+    } else {
+      showToast('У тебя последняя версия сайта (v' + SITE_VERSION + ')');
+    }
+  } catch (e) {
+    showToast('Не удалось проверить обновление: ' + (e && e.message ? e.message : e), true);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Проверить обновление'; }
   }
 }
 
@@ -677,7 +998,7 @@ function bindEvents() {
     renderMessages();
     els.chatScroll.scrollTop = 0;
     focusInput();
-    showToast('Новый чат начат');
+    showToast('Новый чат начат · архив памяти сохранён');
   });
 
   els.themeBtn.addEventListener('click', () => {
@@ -688,17 +1009,55 @@ function bindEvents() {
   els.retryBtn.addEventListener('click', () => {
     if (!state.ready) boot();
   });
+
+  els.settingsBtn.addEventListener('click', openSettings);
+  els.settingsModal.addEventListener('click', (e) => {
+    if (e.target === els.settingsModal) { closeSettings(); return; }
+    const closer = e.target.closest('[data-close]');
+    if (closer) closeSettings();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !els.settingsModal.hidden) closeSettings();
+  });
+  els.settingArchive.addEventListener('change', () => {
+    state.archiveEnabled = !!els.settingArchive.checked;
+    persistSettings();
+    showToast(state.archiveEnabled ? 'Поиск по архиву включён' : 'Поиск по архиву выключен');
+  });
+  els.clearArchiveBtn.addEventListener('click', () => {
+    if (!state.archive.length) { showToast('Архив уже пуст'); return; }
+    if (!window.confirm('Очистить архив долгой памяти? Текущий чат останется, но Minio забудет старые фрагменты.')) return;
+    state.archive = [];
+    persistArchive();
+    updateArchiveUI();
+    showToast('Архив памяти очищен');
+  });
+  els.checkUpdateBtn.addEventListener('click', checkUpdatesManually);
+  els.updateCloseBtn.addEventListener('click', () => { els.updateBar.hidden = true; });
+  els.updateReloadBtn.addEventListener('click', () => {
+    if (waitingWorker) {
+      reloadingForUpdate = true;
+      waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+      setTimeout(() => { if (reloadingForUpdate) window.location.reload(); }, 1800);
+    } else {
+      window.location.reload();
+    }
+  });
 }
 
 function init() {
   applyTheme(localStorage.getItem(LS.theme) || 'dark');
   loadState();
   bindEvents();
+  if (els.versionLabel) els.versionLabel.textContent = SITE_VERSION;
+  els.settingArchive.checked = state.archiveEnabled;
+  updateArchiveUI();
   renderMessages();
   autoGrow();
   updateSendState();
   if (!state.messages.length) els.welcome.hidden = false;
   boot();
+  initPWA();
 }
 
 init();
