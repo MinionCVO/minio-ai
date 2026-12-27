@@ -6,7 +6,7 @@
  * облачной моделью или с локальным сервером Minio (нативные 200K).
  */
 const VERSION = '2.2.0';
-const CACHE_REV = '5';
+const CACHE_REV = '6';
 const APP_CACHE = 'minio-site-' + VERSION + '-r' + CACHE_REV;
 const CORE = [
   './',

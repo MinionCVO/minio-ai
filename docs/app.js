@@ -1760,7 +1760,14 @@
     } catch (e) {
       state.lastConnectError = (e && e.name === 'AbortError') ? 'сервер не отвечает' : ((e && e.message) || 'нет связи');
       if (!silent) {
-        toast('Не удалось подключиться к ' + base + '. Проверь, что MinioWeb.exe запущен на компьютере, и адрес верный.', true);
+        let host = '';
+        try { host = new URL(base).hostname; } catch (err) { /* ignore */ }
+        const loopback = host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1' || host.endsWith('.localhost');
+        if (IS_SITE && location.protocol === 'https:' && loopback) {
+          toast('Не удалось подключиться к ' + base + '. Проверь, что MinioWeb.exe запущен, и разреши сайту доступ к локальной сети в браузере (значок слева от адреса → «Локальная сеть» → «Разрешить»). Можно также открыть ' + base + ' напрямую.', true);
+        } else {
+          toast('Не удалось подключиться к ' + base + '. Проверь, что MinioWeb.exe запущен на компьютере, и адрес верный.', true);
+        }
       }
       return false;
     } finally {
