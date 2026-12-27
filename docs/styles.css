@@ -1140,6 +1140,7 @@ a { color: var(--accent-text); }
 }
 .image-chip:hover { background: var(--surface-3); border-color: var(--accent); }
 .image-options { display: grid; grid-template-columns: 1.6fr 1fr 1fr; gap: 10px; }
+.image-model-field { grid-column: 1 / -1; }
 .field select {
   width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px;
   background: var(--surface-2); color: var(--text); font: inherit; font-size: 13px; outline: none;

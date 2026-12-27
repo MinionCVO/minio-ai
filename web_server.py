@@ -337,11 +337,22 @@ def _image_lite():
     """Краткий статус генератора картинок для /api/status (без base64-картинки)."""
     if IMAGE is None:
         return {"available": False, "busy": False, "stage": "idle",
-                "model": image_backend.MODEL_NAME, "public": bool(PUBLIC_MODE)}
+                "model": image_backend.MODEL_NAME, "public": bool(PUBLIC_MODE),
+                "default_model": "", "models": []}
     with IMAGE.lock:
         return {
             "available": IMAGE.available(), "busy": bool(IMAGE.busy), "stage": IMAGE.stage,
             "model": image_backend.MODEL_NAME, "public": bool(IMAGE.public),
+            "default_model": IMAGE.default_model(),
+            "models": [
+                {
+                    "id": mid, "name": image_backend.MODELS[mid]["name"],
+                    "desc": image_backend.MODELS[mid]["desc"],
+                    "available": image_backend.model_available(mid),
+                    "default": mid == IMAGE.default_model(),
+                }
+                for mid in image_backend.MODEL_ORDER
+            ],
         }
 
 

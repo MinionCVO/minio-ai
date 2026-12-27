@@ -42,7 +42,8 @@
     setSystem: $('setSystem'), checkUpdateBtn: $('checkUpdateBtn'), settingsSaveBtn: $('settingsSaveBtn'),
     updateBar: $('updateBar'), updateText: $('updateText'), updateReloadBtn: $('updateReloadBtn'), updateCloseBtn: $('updateCloseBtn'),
     imageBtn: $('imageBtn'), imageBtnTop: $('imageBtnTop'), imageModal: $('imageModal'), imageSub: $('imageSub'), imagePrompt: $('imagePrompt'),
-    imageChips: $('imageChips'), imageSize: $('imageSize'), imageSizeField: $('imageSizeField'), imageSteps: $('imageSteps'), imageStepsField: $('imageStepsField'), imageSeed: $('imageSeed'),
+    imageChips: $('imageChips'), imageModel: $('imageModel'), imageModelField: $('imageModelField'),
+    imageSize: $('imageSize'), imageSizeField: $('imageSizeField'), imageSteps: $('imageSteps'), imageStepsField: $('imageStepsField'), imageSeed: $('imageSeed'),
     imageProgress: $('imageProgress'), imageStage: $('imageStage'), imagePercent: $('imagePercent'),
     imageBar: $('imageBar'), imageBarWrap: $('imageBarWrap'), imageNote: $('imageNote'), imageCancelBtn: $('imageCancelBtn'),
     imageError: $('imageError'), imageResult: $('imageResult'), imageOut: $('imageOut'), imageMeta: $('imageMeta'),
@@ -54,13 +55,9 @@
   const CLOUD_URL = 'https://text.pollinations.ai/openai';
   const CLOUD_MODEL = 'openai-fast';
   const CLOUD_MAX_CHARS = 16000;
-  const CLOUD_IMAGE_URL = 'https://image.pollinations.ai/prompt/';
-  const CLOUD_IMAGE_COOLDOWN = 45;
-  const CLOUD_IMAGE_MAX_PROMPT = 700;
   const KV = {
     theme: 'minio.theme', sidebar: 'minio.sidebarCollapsed', site: 'minio.site.v2',
     siteSettings: 'minio.site.settings', serverUrl: 'minio.server.url', serverSid: 'minio.server.session',
-    imageCooldown: 'minio.image.cooldownUntil',
   };
 
   const state = {
@@ -74,7 +71,7 @@
     contextTokens: 0, cloudChars: 0,
     expandedUsers: new Set(),
     imageJob: null, imageLast: null, imagePoll: null, imageStarting: false, imageStatus: null,
-    imageCloudAbort: null, imageCloudStarting: false, cloudImageCooldownUntil: 0,
+    imageCloudAbort: null, imageCloudStarting: false,
     localImageCache: {},
   };
   const expandedUsers = state.expandedUsers;
@@ -276,6 +273,8 @@
         width: Number(im.width) || 0, height: Number(im.height) || 0,
         seed: (im.seed == null || !Number.isFinite(Number(im.seed))) ? null : Number(im.seed),
         model: String(im.model || 'Minio Художник').slice(0, 80),
+        model_id: String(im.model_id || '').slice(0, 24),
+        steps: Number(im.steps) || 0,
         elapsed: Number(im.elapsed) || 0,
         source: im.source === 'cloud' ? 'cloud' : 'local',
       };
@@ -1002,10 +1001,10 @@
       metaEl.textContent = parts.join(' · ');
       const a = document.createElement('a');
       a.className = 'image-dl';
-      const ext = /^data:image\/png/i.test(m.image) ? 'png' : 'jpg';
+      const ext = imageDataExt(m.image);
       a.href = m.image;
       a.download = 'minio-image-' + (im.seed != null ? im.seed : 'image') + '.' + ext;
-      a.textContent = 'Скачать';
+      a.textContent = 'Скачать ' + ext.toUpperCase();
       bar.appendChild(metaEl);
       bar.appendChild(a);
       fig.appendChild(bar);
@@ -1158,11 +1157,12 @@
     const imgPrompt = detectImageIntent(lastUserText);
     if (imgPrompt !== null && imgPrompt && imageCapable()) {
       const removed = state.messages.splice(lastUserIdx + 1);
+      const prevImage = removed.find((x) => x && x.image && x.imageMeta) || null;
       state.messages[lastUserIdx].pending = true;
       state.busy = true;
       renderMessages(true);
       updateSendState();
-      await runImageGeneration(imgPrompt, lastUserText, removed);
+      await runImageGeneration(imgPrompt, lastUserText, removed, prevImage ? prevImage.imageMeta : null);
       return;
     }
     if (state.driver === 'server' && !state.activeId) return;
@@ -1977,19 +1977,11 @@
   }
 
   /* ------------------------------ image generator ---------------------- */
-  const IMAGE_SUB_DEFAULT = 'Minio Художник · только безопасные (SFW) изображения · 768×768 ≈ 1–1,5 мин, 1024×1024 ≈ 2–2,5 мин';
-  const IMAGE_SUB_CLOUD = 'Minio Художник · только безопасные (SFW) изображения · 768×768 · ~5–15 с · не чаще 1 картинки в 45 с';
+  const IMAGE_SUB_DEFAULT = 'Minio Художник · Z-Image Turbo, FLUX.2 Klein 4B, Anima, Illustrious XL v2.0 (SDXL) · только безопасные (SFW) изображения';
+  const IMAGE_SUB_CLOUD = 'Minio Художник · Z-Image Turbo, FLUX.2 Klein 4B, Anima, Illustrious XL v2.0 (SDXL) · онлайн через открытые HF Spaces · только SFW';
   const IMAGE_STAGES = {
     loading: 'Запускаю генератор…', sampling: 'Рисую…', vae: 'Декодирую изображение…',
     cancelling: 'Останавливаю…', done: 'Готово', cancelled: 'Отменено', error: 'Ошибка генерации',
-  };
-  const IMAGE_SIZE_LABELS_CLOUD = {
-    '1024': '768×768 · онлайн',
-    '768': '768×768 · онлайн',
-  };
-  const IMAGE_SIZE_LABELS_LOCAL = {
-    '1024': '1024×1024 · качество (~2–2,5 мин)',
-    '768': '768×768 · быстрее (~1–1,5 мин)',
   };
 
   /* ---- SFW-фильтр (та же политика, что и на сервере) ---- */
@@ -2048,16 +2040,67 @@
     return extractImagePrompt(raw);
   }
 
-  /* ---- онлайн-генерация (облачный режим) ---- */
-  function cloudCooldownLeft() {
-    return Math.max(0, Math.ceil(((Number(state.cloudImageCooldownUntil) || 0) - Date.now()) / 1000));
+  /* ---- онлайн-генерация (облачный режим): открытые Hugging Face Spaces ---- */
+  const IMAGE_MODEL_ORDER = ['zimage', 'klein', 'anima', 'illustrious'];
+  const CLOUD_IMAGE_MAX_PROMPT = 1500;
+  const CLOUD_IMAGE_TIMEOUT_MS = 4 * 60 * 1000;
+  const CLOUD_IMAGE_QUOTA_MSG = 'Бесплатный лимит GPU-запросов Hugging Face на этом адресе исчерпан. Попробуй позже (лимит обновляется в течение суток) или запусти локальную версию Minio AI — она рисует выбранной моделью на твоём компьютере.';
+  const CLOUD_NEG_ANIMA = 'nsfw, nude, naked, explicit, sexual, erotic, lingerie, underwear, cleavage, nipples, genitals, blood, gore, violence, text, watermark, logo, low quality, worst quality, blurry, deformed, extra limbs, bad anatomy';
+  const CLOUD_NEG_SDXL = 'worst quality, bad quality, lowres, bad anatomy, nsfw, nude, naked, explicit, sexual, erotic, lingerie, underwear, cleavage, blood, gore, violence, watermark, logo, signature, blurry, deformed, extra limbs';
+  const CLOUD_IMAGE_MODELS = {
+    zimage: {
+      id: 'zimage', name: 'Z-Image Turbo', full: 'Minio Художник · Z-Image Turbo',
+      desc: 'Z-Image Turbo · универсальная, быстрая',
+      host: 'https://mrfakename-z-image-turbo.hf.space', api: 'generate_image', steps: 9,
+      sizes: [
+        { size: 768, label: '768×768 · онлайн (~5–10 с)' },
+        { size: 1024, label: '1024×1024 · онлайн (~7–15 с)' },
+      ],
+      build(prompt, size, seed) { return [prompt + ', safe for work, wholesome, no nudity', size, size, 9, seed, false]; },
+    },
+    klein: {
+      id: 'klein', name: 'FLUX.2 Klein 4B', full: 'Minio Художник · FLUX.2 Klein 4B',
+      desc: 'FLUX.2 Klein 4B · фотореализм и текст',
+      host: 'https://black-forest-labs-flux-2-klein-4b.hf.space', api: 'infer', steps: 4,
+      sizes: [
+        { size: 768, label: '768×768 · онлайн (~6–15 с)' },
+        { size: 1024, label: '1024×1024 · онлайн (~8–20 с)' },
+      ],
+      build(prompt, size, seed) {
+        return [prompt + ', safe for work, wholesome, no nudity', [], 'Distilled (4 steps)', seed, false, size, size, 4, 1.0, false];
+      },
+    },
+    anima: {
+      id: 'anima', name: 'Anima', full: 'Minio Художник · Anima',
+      desc: 'Anima · аниме-стиль',
+      host: 'https://mrfakename-anima-v1.hf.space', api: 'generate', steps: 30,
+      sizes: [
+        { size: 768, label: '768×768 · онлайн (~8–15 с)' },
+        { size: 1024, label: '1024×1024 · онлайн (~12–25 с)' },
+      ],
+      build(prompt, size, seed) { return [prompt, CLOUD_NEG_ANIMA, size, size, 30, 6.0, 0.0, seed, true]; },
+    },
+    illustrious: {
+      id: 'illustrious', name: 'Illustrious XL v2.0 (SDXL)', full: 'Minio Художник · Illustrious XL v2.0 (SDXL)',
+      desc: 'Illustrious XL v2.0 (SDXL) · аниме / SDXL',
+      host: 'https://xeldia-illustrious-xl.hf.space', api: 'generate', steps: 28,
+      sizes: [
+        { size: 1024, label: '1024×1024 · онлайн (~20–40 с)' },
+      ],
+      build(prompt, size, seed) {
+        return ['masterpiece, best quality, safe, ' + prompt, CLOUD_NEG_SDXL, '1024x1024 ( 1:1 )', seed, 28, 5.5, false, [], '', 1.0, null, 0.6, '', 'v2.0', 'euler_a'];
+      },
+    },
+  };
+
+  function cloudImageModel(id) {
+    return CLOUD_IMAGE_MODELS[String(id || '').toLowerCase()] || CLOUD_IMAGE_MODELS.zimage;
   }
-  function setCloudCooldown(sec) {
-    const s = Math.max(0, Math.round(Number(sec) || 0));
-    if (!s) return;
-    state.cloudImageCooldownUntil = Date.now() + s * 1000;
-    try { localStorage.setItem(KV.imageCooldown, String(state.cloudImageCooldownUntil)); } catch (e) {}
+  function cloudImagePickSize(model, want) {
+    const n = Number(want) || 0;
+    return model.sizes.some((s) => s.size === n) ? n : model.sizes[0].size;
   }
+  function abortError() { const e = new Error('aborted'); e.name = 'AbortError'; return e; }
   function blobToDataUrl(blob) {
     return new Promise((resolve, reject) => {
       const fr = new FileReader();
@@ -2066,99 +2109,289 @@
       fr.readAsDataURL(blob);
     });
   }
-  async function cloudImageHttpError(res) {
-    let raw = '';
-    try { raw = await res.text(); } catch (e) {}
-    let retry = 0, code = '';
-    try {
-      const obj = JSON.parse(raw);
-      const er = obj && obj.error;
-      code = String((er && er.code) || '');
-      const m = String((er && er.message) || '').match(/Retry after\s+(\d+)\s*s/i);
-      if (m) retry = Number(m[1]) || 0;
-    } catch (e) {}
-    const h = Number(res.headers.get('retry-after'));
-    if (!retry && Number.isFinite(h) && h > 0) retry = Math.ceil(h);
-    let err;
-    if (res.status === 402 || code === 'FREE_LIMIT') {
-      retry = retry || CLOUD_IMAGE_COOLDOWN;
-      err = new Error('Лимит бесплатных картинок: одна картинка примерно раз в ' + CLOUD_IMAGE_COOLDOWN + ' секунд. Попробуй через ' + retry + ' с.');
-      err.retryAfter = retry;
-    } else if (res.status === 429) {
-      retry = retry || 60;
-      err = new Error('Сервис картинок перегружен. Попробуй ещё раз через ' + retry + ' с.');
-      err.retryAfter = retry;
-    } else if (res.status >= 500) {
-      err = new Error('Сервис картинок временно недоступен (HTTP ' + res.status + '). Попробуй позже.');
-    } else {
-      err = new Error('Не удалось создать картинку (HTTP ' + res.status + '). Попробуй ещё раз.');
-    }
-    return err;
+  function imageDataExt(dataUrl) {
+    const m = /^data:image\/(png|jpe?g|webp|gif)/i.exec(String(dataUrl || ''));
+    if (!m) return 'png';
+    const t = m[1].toLowerCase();
+    return t === 'jpeg' ? 'jpg' : t;
   }
+  /* Выбор модели по словам запроса («нарисуй аниме…» → Anima и т. п.). */
+  function pickImageModelByText(text) {
+    const s = String(text || '').toLowerCase().replace(/ё/g, 'е');
+    if (/(?:illustrious|илюстриус|иллистриус|илюстриос|sdxl|sd-xl|sd xl)/.test(s)) return 'illustrious';
+    if (/(?:\banima\b|\banime\b|\bmanga\b|\bchibi\b|\bwaifu\b|аниме|анима\b|анимеш|манга|чиби|вайфу|тян\b|сенпай)/.test(s)) return 'anima';
+    if (/(?:\bklein\b|\bflux\b|флюкс|флакс|клайн|клейн|кляйн)/.test(s)) return 'klein';
+    if (/(?:\bz-image\b|\bzimage\b|\bz image\b|\bz turbo\b|зимедж|зи-имедж|зет турбо)/.test(s)) return 'zimage';
+    return 'zimage';
+  }
+
+  function cloudSpaceQuotaError() { return new Error(CLOUD_IMAGE_QUOTA_MSG); }
+  function cloudSpaceErrorText(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s || s === 'null') return '';
+    try {
+      const o = JSON.parse(s);
+      if (typeof o === 'string') return o.slice(0, 300);
+      if (Array.isArray(o)) return o.filter((x) => typeof x === 'string' && x.trim()).join(' ').slice(0, 300);
+      return String((o && (o.error || o.message || o.detail)) || '').slice(0, 300);
+    } catch (e) {
+      return s.replace(/^"+|"+$/g, '').slice(0, 300);
+    }
+  }
+  function cloudSpaceEventError(model, raw) {
+    const s = String(raw == null ? '' : raw);
+    if (/ZeroGPU|exceeded your ZeroGPU|quota/i.test(s)) return cloudSpaceQuotaError();
+    const msg = cloudSpaceErrorText(raw);
+    if (/ZeroGPU|exceeded your ZeroGPU|quota|too many requests/i.test(msg)) return cloudSpaceQuotaError();
+    if (/content filter|moderation|safety|blocked/i.test(msg)) {
+      return new Error('Сервис модели ' + model.name + ' отклонил запрос фильтром безопасности. Опиши другую, безопасную (SFW) сцену.');
+    }
+    if (!msg) {
+      return new Error('Сервис модели ' + model.name + ' вернул ошибку без подробностей — чаще всего это исчерпанный бесплатный лимит GPU-запросов Hugging Face. Попробуй позже, выбери другую модель или запусти локальную версию Minio AI.');
+    }
+    return new Error('Сервис модели ' + model.name + ' вернул ошибку: ' + msg + '. Попробуй ещё раз, выбери другую модель или запусти локальную версию Minio AI.');
+  }
+  function cloudSpaceHttpError(model, status, raw) {
+    if (/ZeroGPU|exceeded your ZeroGPU|quota/i.test(String(raw || ''))) return cloudSpaceQuotaError();
+    if (status === 429) return new Error('Сервис модели ' + model.name + ' перегружен (HTTP 429). Попробуй ещё раз через минуту или выбери другую модель.');
+    if (status === 404 || status === 410) return new Error('Сервис модели ' + model.name + ' больше недоступен (HTTP ' + status + '). Выбери другую модель или запусти локальную версию Minio AI.');
+    if (status >= 500) return new Error('Сервис модели ' + model.name + ' временно недоступен (HTTP ' + status + '). Попробуй позже или выбери другую модель.');
+    return new Error('Сервис модели ' + model.name + ' не принял запрос (HTTP ' + status + '). Попробуй ещё раз или выбери другую модель.');
+  }
+  /* Ищем ссылку на файл в ответе Gradio (объект с url/path на любой глубине). */
+  function findGradioFileUrl(data) {
+    const seen = new Set();
+    let fallback = '';
+    const stack = [data];
+    while (stack.length) {
+      const x = stack.pop();
+      if (!x || typeof x !== 'object' || seen.has(x)) continue;
+      seen.add(x);
+      if (Array.isArray(x)) {
+        for (let i = x.length - 1; i >= 0; i--) stack.push(x[i]);
+        continue;
+      }
+      if (typeof x.url === 'string' && /^https?:\/\//i.test(x.url)) return x.url;
+      if (!fallback && typeof x.path === 'string' && /\.(?:png|jpe?g|webp|gif)(?:$|\?)/i.test(x.path)) fallback = x.path;
+      for (const k of Object.keys(x)) {
+        const v = x[k];
+        if (v && typeof v === 'object') stack.push(v);
+      }
+    }
+    return fallback;
+  }
+  async function fetchWithTimeout(url, init, ms) {
+    const outer = init && init.signal;
+    if (outer && outer.aborted) throw abortError();
+    const ctrl = new AbortController();
+    let timedOut = false;
+    const onAbort = () => { try { ctrl.abort(); } catch (e) { /* ignore */ } };
+    if (outer) outer.addEventListener('abort', onAbort, { once: true });
+    const timer = setTimeout(() => { timedOut = true; try { ctrl.abort(); } catch (e) { /* ignore */ } }, ms || 60000);
+    try {
+      return await fetch(url, Object.assign({}, init || {}, { signal: ctrl.signal }));
+    } catch (e) {
+      if (outer && outer.aborted) throw abortError();
+      if (timedOut) { const te = new Error('timeout'); te.timeout = true; throw te; }
+      throw e;
+    } finally {
+      clearTimeout(timer);
+      if (outer) outer.removeEventListener('abort', onAbort);
+    }
+  }
+
+  /* Вызов Gradio API Hugging Face Space: POST → event_id → GET SSE → event: complete (JSON-массив). */
+  async function cloudGradioRun(model, prompt, size, seed, signal) {
+    if (signal && signal.aborted) throw abortError();
+    const ctrl = new AbortController();
+    let timedOut = false;
+    const onAbort = () => { try { ctrl.abort(); } catch (e) { /* ignore */ } };
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    const timer = setTimeout(() => { timedOut = true; try { ctrl.abort(); } catch (e) { /* ignore */ } }, CLOUD_IMAGE_TIMEOUT_MS);
+    const netErr = () => new Error('Не удалось связаться с сервисом модели ' + model.name + ' на Hugging Face. Проверь интернет и попробуй ещё раз.');
+    const timeoutErr = () => new Error('Сервис модели ' + model.name + ' не ответил за ' + Math.round(CLOUD_IMAGE_TIMEOUT_MS / 1000) + ' с. Попробуй ещё раз, выбери другую модель или запусти локальную версию Minio AI.');
+    const abortOrTimeout = (e) => {
+      if (signal && signal.aborted) return abortError();
+      if (timedOut) return timeoutErr();
+      if (e && e.name === 'AbortError') return abortError();
+      return null;
+    };
+    try {
+      const callUrl = model.host + '/gradio_api/call/' + model.api;
+      let res;
+      try {
+        res = await fetch(callUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ data: model.build(prompt, size, seed) }),
+          signal: ctrl.signal, cache: 'no-store',
+        });
+      } catch (e) {
+        const ae = abortOrTimeout(e); if (ae) throw ae;
+        throw netErr();
+      }
+      if (!res.ok) {
+        let raw = ''; try { raw = await res.text(); } catch (e) { /* ignore */ }
+        const ae = abortOrTimeout(null); if (ae) throw ae;
+        throw cloudSpaceHttpError(model, res.status, raw);
+      }
+      let ev = null;
+      try { ev = await res.json(); } catch (e) {
+        const ae = abortOrTimeout(e); if (ae) throw ae;
+        throw new Error('Сервис модели ' + model.name + ' вернул неожиданный ответ. Попробуй ещё раз.');
+      }
+      const eid = ev && ev.event_id;
+      if (!eid) {
+        const rawErr = JSON.stringify(ev || {});
+        if (/ZeroGPU|quota/i.test(rawErr)) throw cloudSpaceQuotaError();
+        const msg = ev && (ev.error || ev.detail || ev.message);
+        throw new Error('Сервис модели ' + model.name + ' не принял запрос' + (msg ? ': ' + String(msg).slice(0, 240) : '.') + ' Попробуй ещё раз или выбери другую модель.');
+      }
+      let sres;
+      try {
+        sres = await fetch(callUrl + '/' + encodeURIComponent(eid), {
+          method: 'GET', headers: { Accept: 'text/event-stream' }, signal: ctrl.signal, cache: 'no-store',
+        });
+      } catch (e) {
+        const ae = abortOrTimeout(e); if (ae) throw ae;
+        throw netErr();
+      }
+      if (!sres.ok) {
+        let raw = ''; try { raw = await sres.text(); } catch (e) { /* ignore */ }
+        const ae = abortOrTimeout(null); if (ae) throw ae;
+        throw cloudSpaceHttpError(model, sres.status, raw);
+      }
+      let buf = '';
+      let result = null;
+      let errRaw = null;
+      const applyBlock = (block) => {
+        let name = '';
+        const datas = [];
+        for (const line of String(block || '').split(/\r?\n/)) {
+          if (!line || line.startsWith(':')) continue;
+          if (line.startsWith('event:')) name = line.slice(6).trim();
+          else if (line.startsWith('data:')) datas.push(line.slice(5).replace(/^ /, ''));
+        }
+        if (!name && !datas.length) return;
+        const dataStr = datas.join('\n');
+        if (name === 'error') { errRaw = dataStr; return; }
+        if (name === 'complete') {
+          try {
+            const parsed = JSON.parse(dataStr);
+            if (Array.isArray(parsed)) {
+              const flat = JSON.stringify(parsed);
+              if (/ZeroGPU|exceeded your ZeroGPU/i.test(flat)) errRaw = flat.slice(0, 400);
+              else if (/ERROR:\s/.test(flat)) errRaw = flat.slice(0, 400);
+              else { result = parsed; errRaw = null; }
+            } else errRaw = dataStr;
+          } catch (e) { errRaw = dataStr; }
+        }
+      };
+      try {
+        if (sres.body && typeof sres.body.getReader === 'function') {
+          const reader = sres.body.getReader();
+          const dec = new TextDecoder('utf-8');
+          for (;;) {
+            const step = await reader.read();
+            if (step.done) break;
+            buf += dec.decode(step.value, { stream: true });
+            for (;;) {
+              const m = /\r?\n\r?\n/.exec(buf);
+              if (!m) break;
+              applyBlock(buf.slice(0, m.index));
+              buf = buf.slice(m.index + m[0].length);
+              if (result !== null || errRaw !== null) break;
+            }
+            if (result !== null || errRaw !== null) { try { reader.cancel(); } catch (e) { /* ignore */ } break; }
+          }
+          buf += dec.decode();
+          if (result === null && errRaw === null && buf.trim()) applyBlock(buf);
+        } else {
+          const text = await sres.text();
+          for (const block of text.split(/\r?\n\r?\n/)) {
+            if (result !== null || errRaw !== null) break;
+            applyBlock(block);
+          }
+        }
+      } catch (e) {
+        const ae = abortOrTimeout(e); if (ae) throw ae;
+        throw new Error('Связь с сервисом модели ' + model.name + ' прервалась. Попробуй ещё раз.');
+      }
+      if (signal && signal.aborted) throw abortError();
+      if (errRaw !== null) throw cloudSpaceEventError(model, errRaw);
+      if (!result) throw new Error('Сервис модели ' + model.name + ' не вернул результат. Попробуй ещё раз или выбери другую модель.');
+      return result;
+    } finally {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onAbort);
+    }
+  }
+
   async function cloudGenerateImage(prompt, opts) {
     opts = opts || {};
-    const left = cloudCooldownLeft();
-    if (left > 0) {
-      const err = new Error('Лимит бесплатных картинок: одна картинка примерно раз в ' + CLOUD_IMAGE_COOLDOWN + ' секунд. Попробуй через ' + left + ' с.');
-      err.retryAfter = left;
-      throw err;
-    }
-    if (opts.signal && opts.signal.aborted) { const ae = new Error('aborted'); ae.name = 'AbortError'; throw ae; }
-    // Бесплатный онлайн-сервис отдаёт максимум 768×768 (проверено: запрос 1024 возвращает 768).
-    const size = 768;
-    const rawSeed = (opts.seed != null && Number.isFinite(Number(opts.seed)) && Number(opts.seed) >= 0)
+    const model = cloudImageModel(opts.model);
+    if (opts.signal && opts.signal.aborted) throw abortError();
+    const seed = (opts.seed != null && Number.isFinite(Number(opts.seed)) && Number(opts.seed) >= 0)
       ? Math.floor(Number(opts.seed))
       : Math.floor(Math.random() * 2147483000);
+    const size = cloudImagePickSize(model, opts.size);
+    const text = String(prompt || '').trim();
     const t0 = Date.now();
-    const fullPrompt = String(prompt || '').trim() + ', safe for work, wholesome';
-    const params = new URLSearchParams({ width: String(size), height: String(size), seed: String(rawSeed), nologo: 'true' });
-    const url = CLOUD_IMAGE_URL + encodeURIComponent(fullPrompt) + '?' + params.toString();
-    let res;
+    if (opts.onProgress) { try { opts.onProgress('Рисую: ' + model.name + ' на Hugging Face…'); } catch (e) { /* ignore */ } }
+    const data = await cloudGradioRun(model, text, size, seed, opts.signal);
+    if (opts.signal && opts.signal.aborted) throw abortError();
+    const url = findGradioFileUrl(data);
+    if (!url) throw new Error('Сервис модели ' + model.name + ' не вернул ссылку на картинку. Попробуй ещё раз.');
+    const fileUrl = /^https?:\/\//i.test(url) ? url : (model.host + '/gradio_api/file=' + (url.charAt(0) === '/' ? url : '/' + url));
+    let fres;
     try {
-      res = await fetch(url, { method: 'GET', cache: 'no-store', signal: opts.signal, headers: { Accept: 'image/*' } });
+      fres = await fetchWithTimeout(fileUrl, { method: 'GET', cache: 'no-store', signal: opts.signal }, 60000);
     } catch (e) {
-      if (e && e.name === 'AbortError') throw e;
-      throw new Error('Не удалось связаться с сервисом картинок. Проверь интернет и попробуй ещё раз.');
+      if (e && e.name === 'AbortError') throw abortError();
+      if (e && e.timeout) throw new Error('Сервис модели ' + model.name + ' не отдал готовую картинку за 60 с. Попробуй ещё раз.');
+      throw new Error('Не удалось скачать готовую картинку с сервиса модели ' + model.name + '. Проверь интернет и попробуй ещё раз.');
     }
-    if (!res.ok) {
-      const err = await cloudImageHttpError(res);
-      if (err.retryAfter) setCloudCooldown(err.retryAfter);
-      throw err;
+    if (!fres.ok) throw new Error('Не удалось скачать готовую картинку с сервиса модели ' + model.name + ' (HTTP ' + fres.status + '). Попробуй ещё раз.');
+    const ct = (fres.headers.get('content-type') || '').toLowerCase().split(';')[0].trim();
+    let mime = ct;
+    if (!/^image\//.test(mime)) {
+      const extM = /\.(png|jpe?g|webp|gif)(?:$|\?)/i.exec(url) || /\.(png|jpe?g|webp|gif)(?:$|\?)/i.exec(fres.url || '');
+      if (extM) mime = 'image/' + extM[1].toLowerCase().replace(/^jpg$/, 'jpeg');
+      else mime = 'image/png';
     }
-    const ct = (res.headers.get('content-type') || '').toLowerCase();
-    if (!ct.startsWith('image/')) {
-      try { await res.text(); } catch (e) {}
-      throw new Error('Сервис картинок вернул не изображение. Попробуй ещё раз.');
-    }
-    let blob;
-    try { blob = await res.blob(); } catch (e) {
-      if (e && e.name === 'AbortError') throw e;
-      throw new Error('Не удалось получить картинку.');
-    }
-    if (opts.signal && opts.signal.aborted) { const ae = new Error('aborted'); ae.name = 'AbortError'; throw ae; }
-    const image = await blobToDataUrl(blob);
-    if (!/^data:image\//.test(image)) throw new Error('Сервис картинок вернул повреждённое изображение.');
-    let iw = size, ih = size;
+    let typed;
     try {
-      if (typeof createImageBitmap === 'function') {
-        const bmp = await createImageBitmap(blob);
+      const ab = await fres.arrayBuffer();
+      if (!ab || ab.byteLength < 64) throw new Error('empty');
+      typed = new Blob([ab], { type: mime });
+    } catch (e) {
+      if (e && e.name === 'AbortError') throw abortError();
+      throw new Error('Сервис модели ' + model.name + ' вернул пустую или повреждённую картинку. Попробуй ещё раз.');
+    }
+    if (opts.signal && opts.signal.aborted) throw abortError();
+    const image = await blobToDataUrl(typed);
+    if (!/^data:image\//.test(image)) throw new Error('Сервис модели ' + model.name + ' вернул повреждённое изображение.');
+    let iw = size, ih = size;
+    if (typeof createImageBitmap === 'function') {
+      try {
+        const bmp = await createImageBitmap(typed);
         iw = Number(bmp.width) || size; ih = Number(bmp.height) || size;
         if (bmp.close) bmp.close();
+      } catch (e) {
+        throw new Error('Сервис модели ' + model.name + ' вернул повреждённое изображение (не удалось его открыть). Попробуй ещё раз.');
       }
-    } catch (e) { /* оставляем запрошенный размер */ }
-    setCloudCooldown(CLOUD_IMAGE_COOLDOWN);
+    }
     return {
       image,
       meta: {
-        prompt: String(prompt || '').trim(), width: iw, height: ih, seed: rawSeed,
-        model: 'Minio Художник', source: 'cloud',
+        prompt: text, width: iw, height: ih, seed, steps: model.steps,
+        model: model.full, model_id: model.id, source: 'cloud',
         elapsed: Math.max(0, Math.round((Date.now() - t0) / 100) / 10),
       },
     };
   }
 
   /* ---- локальная генерация (MinioWeb) ---- */
-  function abortError() { const e = new Error('aborted'); e.name = 'AbortError'; return e; }
   function sleepMs(ms, signal) {
     return new Promise((resolve, reject) => {
       const onAbort = () => { cleanup(); reject(abortError()); };
@@ -2176,8 +2409,10 @@
     const body = {
       prompt,
       size: Number(opts.size) === 1024 ? 1024 : 768,
+      model: String(opts.model || ''),
       seed: (opts.seed != null && Number.isFinite(Number(opts.seed))) ? Math.floor(Number(opts.seed)) : -1,
     };
+    if (opts.steps != null && Number.isFinite(Number(opts.steps))) body.steps = Math.round(Number(opts.steps));
     const start = await serverApi('/api/image/generate', { method: 'POST', body, signal });
     const jobId = start && start.job_id;
     if (!jobId) throw new Error('Генератор не вернул номер задачи');
@@ -2245,7 +2480,7 @@
     return true;
   }
 
-  async function runImageGeneration(prompt, raw, keepOnError) {
+  async function runImageGeneration(prompt, raw, keepOnError, prevMeta) {
     const cloud = state.driver === 'cloud';
     const sfw = checkSfwJs(prompt);
     if (!sfw.ok) {
@@ -2264,18 +2499,36 @@
     state.stream = st;
     scrollToBottom(true);
     try {
-      const size = cloud
-        ? 768
+      const pm = prevMeta && typeof prevMeta === 'object' ? prevMeta : null;
+      const wantSize = pm && Number(pm.width) === 1024
+        ? 1024
         : ((/(?:1024|высок\w*\s+качеств|качествен|hd|больш\w+\s+размер)/i.test(String(raw || ''))) ? 1024 : 768);
-      const res = cloud
-        ? await cloudGenerateImage(prompt, {
-            size, seed: -1, signal: ctrl.signal,
-            onProgress: (label) => setTypingLabel(row, label),
-          })
-        : await localGenerateImageJob(prompt, {
-            size, seed: -1, signal: ctrl.signal,
-            onProgress: (s) => setTypingLabel(row, (s && s.stage === 'sampling' && s.progress) ? s.progress : (IMAGE_STAGES[s && s.stage] || 'Рисую картинку…')),
-          });
+      let modelId = '';
+      if (pm && pm.model_id) modelId = cloud ? (CLOUD_IMAGE_MODELS[pm.model_id] ? pm.model_id : '') : localPickModel(pm.model_id);
+      if (!modelId) modelId = pickImageModelByText(String(raw || '') + ' ' + String(prompt || ''));
+      let res;
+      if (cloud) {
+        const cm = cloudImageModel(modelId);
+        const size = cloudImagePickSize(cm, wantSize);
+        setTypingLabel(row, 'Рисую: ' + cm.name + '…');
+        res = await cloudGenerateImage(prompt, {
+          model: cm.id, size, seed: -1, signal: ctrl.signal,
+          onProgress: (label) => setTypingLabel(row, label),
+        });
+      } else {
+        const lid = localPickModel(modelId);
+        const lm = localModelInfo(lid);
+        const lsizes = lm && Array.isArray(lm.sizes) ? lm.sizes : [];
+        const size = lsizes.length && !lsizes.some((s) => Number(s.size) === wantSize)
+          ? Number(lsizes[lsizes.length - 1].size) : wantSize;
+        let steps;
+        if (pm && pm.model_id === lid && Number(pm.steps) > 0) steps = Number(pm.steps);
+        setTypingLabel(row, 'Рисую: ' + ((lm && lm.name) || 'Minio Художник') + '…');
+        res = await localGenerateImageJob(prompt, {
+          model: lid, size, steps, seed: -1, signal: ctrl.signal,
+          onProgress: (s) => setTypingLabel(row, (s && s.stage === 'sampling' && s.progress) ? s.progress : (IMAGE_STAGES[s && s.stage] || 'Рисую картинку…')),
+        });
+      }
       if (state.stream !== st) return;
       clearPending();
       const userMsg = state.messages.length && state.messages[state.messages.length - 1].role === 'user'
@@ -2321,17 +2574,123 @@
 
   /* ---- окно генератора картинок ---- */
   function imageSubDefault() { return state.driver === 'cloud' ? IMAGE_SUB_CLOUD : IMAGE_SUB_DEFAULT; }
+
+  /* Список локальных моделей из статуса сервера (полный /api/image/status или краткий из /api/status). */
+  function localModelList() {
+    for (const st of [state.imageStatus, state.status && state.status.image]) {
+      if (st && Array.isArray(st.models) && st.models.length) return st.models;
+    }
+    return [];
+  }
+  function localModelInfo(id) {
+    if (!id) return null;
+    return localModelList().find((m) => m && m.id === id) || null;
+  }
+  function localPickModel(id) {
+    const list = localModelList();
+    const avail = list.filter((m) => m && m.available);
+    if (id && (!avail.length || avail.some((m) => m.id === id))) return id;
+    if (avail.length) return avail[0].id;
+    return id || 'zimage';
+  }
+  function localDefaultModel() {
+    const list = localModelList();
+    const def = list.find((m) => m && m.default && m.available) || list.find((m) => m && m.available);
+    return def ? def.id : 'zimage';
+  }
+  function defaultCloudModel(entries) {
+    const ids = (entries || []).map((m) => m.id);
+    return ids.indexOf('zimage') >= 0 ? 'zimage' : (ids[0] || 'zimage');
+  }
+  function selectedImageModel() {
+    const id = els.imageModel ? els.imageModel.value : '';
+    if (state.driver === 'cloud') return cloudImageModel(id);
+    return localModelInfo(id) || null;
+  }
+
+  /* Перестраивает список моделей: онлайн — каталог HF Spaces, локально — модели из статуса сервера. */
+  function fillImageModelSelect(cloud) {
+    if (!els.imageModel) return;
+    const list = cloud ? IMAGE_MODEL_ORDER.map((id) => CLOUD_IMAGE_MODELS[id]) : localModelList();
+    const entries = list.length ? list : [{ id: 'zimage', name: 'Z-Image Turbo', desc: 'Z-Image Turbo', available: true }];
+    const cur = els.imageModel.value;
+    const sig = (cloud ? 'cloud:' : 'local:') + entries.map((m) => m.id + ':' + (m.available === false ? '0' : '1') + ':' + (cloud ? m.desc : (m.desc || m.name || ''))).join('|');
+    const validCur = cur && entries.some((m) => m.id === cur && (cloud || m.available !== false));
+    if (els.imageModel.dataset.sig === sig && els.imageModel.options.length === entries.length) {
+      if (!validCur) {
+        els.imageModel.value = cloud ? defaultCloudModel(entries) : localDefaultModel();
+        syncImageModelFields(true);
+      } else {
+        syncImageModelFields(false);
+      }
+      return;
+    }
+    els.imageModel.dataset.sig = sig;
+    els.imageModel.innerHTML = '';
+    for (const m of entries) {
+      const o = document.createElement('option');
+      o.value = m.id;
+      if (cloud) o.textContent = m.desc || m.name;
+      else o.textContent = m.available === false ? ((m.name || m.id) + ' · не установлена') : (m.desc || m.name || m.id);
+      if (!cloud && m.available === false) o.disabled = true;
+      els.imageModel.appendChild(o);
+    }
+    const want = validCur ? cur : (cloud ? defaultCloudModel(entries) : localDefaultModel());
+    const changed = els.imageModel.value !== want;
+    els.imageModel.value = want;
+    syncImageModelFields(changed);
+  }
+
+  /* Размеры/шаги под выбранную модель и режим (онлайн/локально). */
+  function syncImageModelFields(resetSteps) {
+    if (!els.imageModel) return;
+    const cloud = state.driver === 'cloud';
+    const model = selectedImageModel();
+    if (!model) return;
+    const sizes = Array.isArray(model.sizes) ? model.sizes : [];
+    if (els.imageSize) {
+      const sig = sizes.map((s) => s.size + ':' + (s.label || '')).join('|');
+      if (els.imageSize.dataset.sig !== sig) {
+        els.imageSize.dataset.sig = sig;
+        const prev = Number(els.imageSize.value) || 0;
+        els.imageSize.innerHTML = '';
+        for (const s of sizes) {
+          const o = document.createElement('option');
+          o.value = String(s.size);
+          o.textContent = s.label || (s.size + '×' + s.size);
+          els.imageSize.appendChild(o);
+        }
+        if (sizes.length && !sizes.some((s) => Number(s.size) === prev)) {
+          els.imageSize.value = String(sizes.some((s) => Number(s.size) === 768) ? 768 : sizes[0].size);
+        }
+      }
+    }
+    if (els.imageSizeField) els.imageSizeField.hidden = !sizes.length;
+    if (els.imagePrompt) els.imagePrompt.maxLength = 1500;
+    if (cloud) {
+      if (els.imageStepsField) els.imageStepsField.hidden = true;
+      return;
+    }
+    if (els.imageStepsField) els.imageStepsField.hidden = false;
+    const lo = Number(model.steps_min) || 6;
+    const hi = Number(model.steps_max) || 14;
+    let def = Number(model.steps) || 8;
+    const so = sizes.find((s) => Number(s.size) === Number(els.imageSize && els.imageSize.value));
+    if (so && Number(so.steps) > 0) def = Number(so.steps);
+    if (els.imageSteps) {
+      els.imageSteps.min = String(lo);
+      els.imageSteps.max = String(hi);
+      const cur = Number(els.imageSteps.value);
+      if (resetSteps || !Number.isFinite(cur) || cur < lo || cur > hi) els.imageSteps.value = String(def);
+    }
+    const stepsLabel = els.imageStepsField && els.imageStepsField.querySelector('span');
+    if (stepsLabel) stepsLabel.innerHTML = 'Шаги <small>(' + lo + '–' + hi + ', по умолчанию ' + def + ')</small>';
+  }
+
   function configureImageModal() {
     const cloud = state.driver === 'cloud';
     if (els.imageSub) els.imageSub.textContent = imageSubDefault();
-    if (els.imageStepsField) els.imageStepsField.hidden = cloud;
-    if (els.imageSizeField) els.imageSizeField.hidden = cloud;
-    if (els.imagePrompt) els.imagePrompt.maxLength = cloud ? CLOUD_IMAGE_MAX_PROMPT : 1500;
-    const labels = cloud ? IMAGE_SIZE_LABELS_CLOUD : IMAGE_SIZE_LABELS_LOCAL;
-    for (const k of Object.keys(labels)) {
-      const opt = els.imageSize && els.imageSize.querySelector('option[value="' + k + '"]');
-      if (opt) opt.textContent = labels[k];
-    }
+    fillImageModelSelect(cloud);
   }
 
   function stopImagePoll() { if (state.imagePoll) { clearTimeout(state.imagePoll); state.imagePoll = null; } }
@@ -2343,12 +2702,7 @@
   function applyImageStatus(st) {
     if (!st || !els.imageModal) return;
     state.imageStatus = st;
-    if (Array.isArray(st.sizes)) {
-      for (const s of st.sizes) {
-        const opt = els.imageSize.querySelector('option[value="' + s.size + '"]');
-        if (opt && s.label) opt.textContent = s.label;
-      }
-    }
+    if (state.driver === 'server') fillImageModelSelect(false);
     const busy = !!st.busy;
     els.imageGenBtn.disabled = busy || state.imageStarting;
     els.imageGenBtn.textContent = busy ? 'Идёт генерация…' : 'Создать картинку';
@@ -2378,12 +2732,13 @@
     parts.push('seed: ' + (m.seed != null ? m.seed : '—'));
     if (m.elapsed) parts.push(m.elapsed + ' с');
     parts.push(m.model || 'Minio Художник');
+    parts.push(m.source === 'cloud' ? 'онлайн' : 'локально');
     if (note) parts.push(note);
     els.imageMeta.textContent = parts.join(' · ');
-    const ext = /^data:image\/png/i.test(res.image) ? 'png' : 'jpg';
+    const ext = imageDataExt(res.image);
     els.imageDownload.href = res.image;
     els.imageDownload.download = 'minio-image-' + (m.seed != null ? m.seed : 'image') + '.' + ext;
-    els.imageDownload.textContent = ext === 'png' ? 'Скачать PNG' : 'Скачать JPG';
+    els.imageDownload.textContent = 'Скачать ' + ext.toUpperCase();
     els.imageResult.hidden = false;
     try { els.imageResult.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {}
   }
@@ -2477,7 +2832,8 @@
       return;
     }
     if (prompt.length > CLOUD_IMAGE_MAX_PROMPT) {
-      imageShowError('Для онлайн-генерации опиши картинку короче: до ' + CLOUD_IMAGE_MAX_PROMPT + ' символов.');
+      imageShowError('Опиши картинку короче: максимум ' + CLOUD_IMAGE_MAX_PROMPT + ' символов.');
+      try { els.imagePrompt.focus(); } catch (e) {}
       return;
     }
     const sfw = checkSfwJs(prompt);
@@ -2486,7 +2842,9 @@
       toast('Запрос отклонён SFW-фильтром', true);
       return;
     }
-    const size = 768;
+    const cm = cloudImageModel(els.imageModel && els.imageModel.value);
+    const size = cloudImagePickSize(cm, els.imageSize && els.imageSize.value);
+    if (els.imageSize) els.imageSize.value = String(size);
     let seed = Number(els.imageSeed.value);
     if (!Number.isFinite(seed) || seed < 0) seed = -1; else seed = Math.floor(seed);
     const ctrl = new AbortController();
@@ -2499,13 +2857,13 @@
     els.imageProgress.hidden = false;
     els.imageBarWrap.classList.add('indeterminate');
     els.imageBar.style.width = '';
-    els.imageStage.textContent = 'Рисую картинку…';
+    els.imageStage.textContent = 'Рисую: ' + cm.name + '…';
     els.imagePercent.textContent = '';
     els.imageCancelBtn.hidden = false;
     els.imageCancelBtn.disabled = false;
-    els.imageNote.textContent = 'Онлайн-генерация обычно занимает 5–15 секунд. Лимит — примерно одна картинка в 45 секунд.';
+    els.imageNote.textContent = 'Модель ' + cm.name + ' (открытый Hugging Face Space): обычно 5–30 секунд. У бесплатного анонимного доступа есть лимит GPU-запросов на адрес.';
     try {
-      const res = await cloudGenerateImage(prompt, { size, seed, signal: ctrl.signal });
+      const res = await cloudGenerateImage(prompt, { model: cm.id, size, seed, signal: ctrl.signal });
       state.imageCloudStarting = false;
       state.imageCloudAbort = null;
       els.imageProgress.hidden = true;
@@ -2513,7 +2871,7 @@
       els.imageGenBtn.textContent = 'Создать картинку';
       if (state.driver !== 'cloud') return;
       imageShowError('');
-      imageShowResult(res, 'онлайн');
+      imageShowResult(res, '');
     } catch (e) {
       state.imageCloudStarting = false;
       state.imageCloudAbort = null;
@@ -2550,11 +2908,16 @@
       return;
     }
     if (state.imageStatus && state.imageStatus.busy) { toast('Уже идёт генерация — дождись окончания', true); return; }
-    const size = Number(els.imageSize.value) || 1024;
-    let steps = Number(els.imageSteps.value);
-    if (!Number.isFinite(steps)) steps = 8;
-    steps = Math.round(Math.min(14, Math.max(6, steps)));
-    els.imageSteps.value = steps;
+    const modelId = localPickModel(els.imageModel && els.imageModel.value);
+    const lm = localModelInfo(modelId);
+    const sizeRaw = Number(els.imageSize && els.imageSize.value);
+    const size = sizeRaw === 768 ? 768 : 1024;
+    const lo = (lm && Number(lm.steps_min)) || 6;
+    const hi = (lm && Number(lm.steps_max)) || 14;
+    let steps = Number(els.imageSteps && els.imageSteps.value);
+    if (!Number.isFinite(steps)) steps = (lm && Number(lm.steps)) || 8;
+    steps = Math.round(Math.min(hi, Math.max(lo, steps)));
+    if (els.imageSteps) els.imageSteps.value = steps;
     let seed = Number(els.imageSeed.value);
     if (!Number.isFinite(seed) || seed < 0) seed = -1; else seed = Math.floor(seed);
 
@@ -2564,7 +2927,7 @@
     els.imageGenBtn.textContent = 'Запускаю…';
     if (els.imageResult) els.imageResult.hidden = true;
     try {
-      const data = await serverApi('/api/image/generate', { method: 'POST', body: { prompt, size, steps, seed } });
+      const data = await serverApi('/api/image/generate', { method: 'POST', body: { prompt, model: modelId, size, steps, seed } });
       state.imageJob = data.job_id || null;
       state.imageLast = null;
       state.imageStarting = false;
@@ -2601,10 +2964,26 @@
     const m = state.imageLast && state.imageLast.meta;
     if (!m) return;
     els.imagePrompt.value = m.prompt || '';
-    els.imageSize.value = String(m.width || 1024);
-    if (els.imageSteps) els.imageSteps.value = m.steps || 8;
+    const cloud = state.driver === 'cloud';
+    if (els.imageModel && m.model_id) {
+      const mid = String(m.model_id);
+      const exists = Array.from(els.imageModel.options).some((o) => o.value === mid && !o.disabled);
+      if (exists && (cloud || localModelInfo(mid))) els.imageModel.value = mid;
+    }
+    syncImageModelFields(false);
+    const w = Number(m.width) === 768 ? 768 : (Number(m.width) === 1024 ? 1024 : 0);
+    if (w && els.imageSize && Array.from(els.imageSize.options).some((o) => Number(o.value) === w)) {
+      els.imageSize.value = String(w);
+      if (!cloud) syncImageModelFields(false);
+    }
+    if (!cloud && els.imageSteps && m.steps) {
+      const lo = Number(els.imageSteps.min) || 6;
+      const hi = Number(els.imageSteps.max) || 14;
+      els.imageSteps.value = String(Math.min(hi, Math.max(lo, Number(m.steps))));
+    }
     els.imageSeed.value = '-1';
-    startImageGenerate();
+    if (cloud) startCloudImageGenerate();
+    else startImageGenerate();
   }
 
   /* ------------------------------ updates ------------------------------ */
@@ -2724,6 +3103,8 @@
     if (els.imageGenBtn) els.imageGenBtn.addEventListener('click', startImageGenerate);
     if (els.imageCancelBtn) els.imageCancelBtn.addEventListener('click', cancelImageGenerate);
     if (els.imageAgainBtn) els.imageAgainBtn.addEventListener('click', imageAgain);
+    if (els.imageModel) els.imageModel.addEventListener('change', () => { imageShowError(''); syncImageModelFields(true); });
+    if (els.imageSize) els.imageSize.addEventListener('change', () => { imageShowError(''); syncImageModelFields(true); });
     if (els.imageChips) els.imageChips.addEventListener('click', (ev) => {
       const b = ev.target.closest('.image-chip');
       if (!b) return;

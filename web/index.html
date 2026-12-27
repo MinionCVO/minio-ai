@@ -251,7 +251,7 @@
           <img src="avatar.svg" alt="" width="44" height="44">
           <div>
             <h2 id="imageTitle">Генератор картинок</h2>
-            <p class="modal-sub" id="imageSub">Minio Художник · только безопасные (SFW) изображения</p>
+            <p class="modal-sub" id="imageSub">Minio Художник · Z-Image Turbo, FLUX.2 Klein 4B, Anima, Illustrious XL v2.0 (SDXL) · только безопасные (SFW) изображения</p>
           </div>
         </div>
         <button class="icon-btn modal-close" type="button" data-close="imageModal" aria-label="Закрыть">
@@ -260,7 +260,7 @@
       </div>
 
       <label class="field field-wide image-prompt-field">
-        <span>Что нарисовать <small>(до 1500 символов, в онлайн-режиме — до 700; без эротики, обнажённости и жестокости; лучше всего работает английский)</small></span>
+        <span>Что нарисовать <small>(до 1500 символов; без эротики, обнажённости и жестокости; лучше всего работает английский)</small></span>
         <textarea id="imagePrompt" rows="3" maxlength="1500" placeholder="A cozy wooden cabin in a snowy pine forest under the northern lights, warm glowing windows, starry sky, detailed landscape painting"></textarea>
       </label>
 
@@ -272,11 +272,20 @@
       </div>
 
       <div class="image-options">
+        <label class="field image-model-field" id="imageModelField">
+          <span>Модель <small>(в чате модель выбирается по словам запроса: «аниме» → Anima, «illustrious»/«SDXL» → Illustrious XL, «klein»/«flux» → FLUX.2 Klein, иначе Z-Image Turbo)</small></span>
+          <select id="imageModel">
+            <option value="zimage">Z-Image Turbo · универсальная, быстрая</option>
+            <option value="klein">FLUX.2 Klein 4B · фотореализм и текст</option>
+            <option value="anima">Anima · аниме-стиль</option>
+            <option value="illustrious">Illustrious XL v2.0 (SDXL) · аниме / SDXL</option>
+          </select>
+        </label>
         <label class="field" id="imageSizeField">
           <span>Размер</span>
           <select id="imageSize">
-            <option value="1024">1024×1024 · качество (~2–2,5 мин)</option>
-            <option value="768">768×768 · быстрее (~1–1,5 мин)</option>
+            <option value="768">768×768 · быстрее</option>
+            <option value="1024">1024×1024 · качество</option>
           </select>
         </label>
         <label class="field" id="imageStepsField">
@@ -310,7 +319,7 @@
         </div>
       </div>
 
-      <p class="archive-note image-foot-note">Картинка не сохраняется в папке проекта: она остаётся в браузере и скачивается только по кнопке. Генератор создаёт только безопасные (SFW) изображения: без эротики, обнажённости и жестокости.</p>
+      <p class="archive-note image-foot-note">Картинка не сохраняется в папке проекта: она остаётся в браузере и скачивается только по кнопке. Генератор создаёт только безопасные (SFW) изображения: без эротики, обнажённости и жестокости. Онлайн-режим использует открытые Hugging Face Spaces моделей Z-Image Turbo, FLUX.2 Klein 4B, Anima и Illustrious XL v2.0 (у бесплатного анонимного доступа есть лимит GPU-запросов); локальный режим рисует выбранной моделью на видеокарте компьютера.</p>
 
       <div class="archive-actions image-actions">
         <button type="button" class="ghost-btn" data-close="imageModal">Закрыть</button>
