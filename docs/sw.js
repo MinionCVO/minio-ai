@@ -6,7 +6,7 @@
  * облачной моделью или с локальным сервером Minio (нативные 200K).
  */
 const VERSION = '2.2.0';
-const CACHE_REV = '3';
+const CACHE_REV = '5';
 const APP_CACHE = 'minio-site-' + VERSION + '-r' + CACHE_REV;
 const CORE = [
   './',
@@ -22,6 +22,8 @@ const CORE = [
 ];
 
 self.addEventListener('install', (event) => {
+  // Новый SW сразу становится активным, чтобы не ждать закрытия вкладок.
+  self.skipWaiting();
   event.waitUntil((async () => {
     const cache = await caches.open(APP_CACHE);
     await cache.addAll(CORE.map((url) => new Request(url, { cache: 'reload' })));
@@ -29,16 +31,30 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil((async () => {
+  let hadStale = false;
+  const ready = (async () => {
     const keys = await caches.keys();
-    await Promise.all(keys
-      .filter((key) => key.startsWith('minio-site-') && key !== APP_CACHE)
-      .map((key) => caches.delete(key)));
+    const stale = keys.filter((key) => key.startsWith('minio-site-') && key !== APP_CACHE);
+    hadStale = stale.length > 0;
+    await Promise.all(stale.map((key) => caches.delete(key)));
     if (self.registration.navigationPreload) {
       try { await self.registration.navigationPreload.disable(); } catch (e) { /* ignore */ }
     }
     await self.clients.claim();
-  })());
+  })();
+  event.waitUntil(ready);
+  // Если у пользователя была старая оболочка (старый кеш) — один раз
+  // перезагружаем открытые вкладки, чтобы они получили свежие HTML/JS/CSS.
+  // navigate не блокирует activate (иначе возможен deadlock).
+  ready.then(async () => {
+    if (!hadStale) return;
+    try {
+      const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const client of wins) {
+        try { client.navigate(client.url).catch(() => {}); } catch (e) { /* ignore */ }
+      }
+    } catch (e) { /* ignore */ }
+  }).catch(() => {});
 });
 
 self.addEventListener('message', (event) => {
