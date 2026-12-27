@@ -1,7 +1,7 @@
 {
   "name": "Minio AI — Жёлтое солнце",
   "short_name": "Minio AI",
-  "description": "Minio AI: чат в духе DeepSeek/ChatGPT. Онлайн-демо (≈4K токенов) и подключение к локальному серверу с нативным вниманием 200K токенов (Qwen3.5 + llama.cpp).",
+  "description": "Minio AI — чат в духе DeepSeek/ChatGPT: история чатов, markdown, тёмная и светлая темы, нативное внимание 200K.",
   "lang": "ru",
   "dir": "ltr",
   "start_url": "./",

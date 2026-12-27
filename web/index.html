@@ -99,7 +99,7 @@
               <img src="avatar.svg" alt="" width="68" height="68">
             </div>
             <h1 id="welcomeTitle">Чем помочь?</h1>
-            <p class="welcome-sub" id="welcomeSub">Загружаю модель с нативным вниманием 200K…</p>
+            <p class="welcome-sub" id="welcomeSub">Minio AI готов помочь: вопросы, тексты, код и идеи.</p>
 
             <div class="suggestions" id="suggestions">
               <button type="button" class="suggestion" data-prompt="Привет! Расскажи кратко, кто ты и на что способен.">
@@ -120,7 +120,7 @@
               </button>
             </div>
 
-            <p class="welcome-note" id="welcomeNote"></p>
+            <p class="welcome-note" id="welcomeNote" hidden></p>
           </section>
 
           <div class="load-panel" id="loadPanel" hidden>
@@ -193,15 +193,15 @@
       <div class="archive-card connection-card" id="connectionCard" hidden>
         <div class="archive-head">
           <b>Сервер Minio 200K</b>
-          <span id="connectionStatus">Онлайн-демо</span>
+          <span id="connectionStatus">Не подключено</span>
         </div>
-        <p class="archive-note">Полное нативное внимание 200K работает на твоём компьютере: запусти <code>MinioWeb.exe</code> (или <code>minio_web.bat</code>) и подключись к локальному серверу. Чаты онлайн-демо и сервера хранятся отдельно.</p>
+        <p class="archive-note">Нативное внимание 200K работает на твоём компьютере: запусти <code>MinioWeb.exe</code> (или <code>minio_web.bat</code>) и подключись к локальному серверу. Чаты сервера и онлайн-версии хранятся отдельно.</p>
         <div class="server-row">
           <input type="url" id="serverUrl" placeholder="http://127.0.0.1:8080" autocomplete="off" spellcheck="false">
           <button type="button" class="primary-btn" id="connectServerBtn">Подключиться</button>
         </div>
         <div class="archive-actions">
-          <button type="button" class="ghost-btn" id="disconnectServerBtn" hidden>Отключиться и вернуться в онлайн-демо</button>
+          <button type="button" class="ghost-btn" id="disconnectServerBtn" hidden>Отключиться от сервера</button>
         </div>
       </div>
 

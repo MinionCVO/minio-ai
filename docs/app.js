@@ -311,8 +311,8 @@
   function cloudStatus() {
     const ctx = 4096;
     return {
-      ready: true, state: 'ready', model: 'Онлайн-демо', quant: CLOUD_MODEL, context: ctx, native_context: 4096,
-      max_output: 2048, default_max_tokens: 1024, device: 'Облако Pollinations (бесплатно)', backend: 'cloud',
+      ready: true, state: 'ready', model: 'Minio AI', quant: CLOUD_MODEL, context: ctx, native_context: 4096,
+      max_output: 2048, default_max_tokens: 1024, device: 'Облако', backend: 'cloud',
       engine: 'pollinations', external: true, mode: 'cloud', version: '2.2.0', codename: 'Жёлтое солнце',
       public: true, demo: true, settings: state.settings, user_name: null, memory: {}, chats_count: state.chats.length,
       default_system_prompt: DEFAULT_SYSTEM_PROMPT, max_input_chars: 600000, rate_limit: 0, archive: null,
@@ -415,8 +415,8 @@
     els.modelBadge.classList.remove('ready', 'busy', 'error');
     if (cloud) {
       els.modelBadge.classList.add('ready');
-      els.modelBadgeText.textContent = 'Онлайн-демо · 4K';
-      els.modelBadge.title = 'Онлайн-демо: бесплатная облачная модель, окно ≈4K токенов (16 000 символов). Нативное 200K — на локальном сервере.';
+      els.modelBadgeText.textContent = 'Minio AI · онлайн';
+      els.modelBadge.title = 'Онлайн-версия Minio AI';
     } else if (ready) {
       els.modelBadge.classList.add('ready');
       els.modelBadgeText.textContent = (st.model || 'Minio') + ' · ' + formatK(st.context || 204800);
@@ -460,14 +460,17 @@
     // welcome texts
     els.welcomeTitle.textContent = 'Чем помочь?';
     if (cloud) {
-      els.welcomeSub.textContent = 'Онлайн-демо с бесплатной облачной моделью: до 4K токенов (≈16 000 символов). Для настоящего окна 200K подключи локальный сервер Minio.';
-      els.welcomeNote.innerHTML = 'Онлайн-демо на GitHub Pages: бесплатная модель, окно ≈4K токенов, чаты хранятся только в этом браузере. <b>Нативное 200K</b> работает в локальной версии Minio AI на твоём компьютере — нажми «Подключить 200K».';
+      els.welcomeSub.textContent = 'Minio AI готов помочь: вопросы, тексты, код и идеи. Спроси о чём угодно.';
+      els.welcomeNote.innerHTML = '';
+      els.welcomeNote.hidden = true;
     } else if (ready) {
       els.welcomeSub.textContent = 'Нативное внимание 200K токенов: Qwen3.5 держит в контексте весь длинный диалог и документы. Спроси о чём угодно.';
+      els.welcomeNote.hidden = false;
       els.welcomeNote.innerHTML = 'Локальный сервер · <b>Qwen3.5</b> через llama.cpp · окно <b>200K</b> токенов нативно, без RAG и векторного архива. Фото и файлы не сохраняются на диск.' +
         (st.public ? ' Публичный режим: у тебя отдельная сессия чатов и настроек.' : '');
     } else {
       els.welcomeSub.textContent = st.state === 'error' ? 'Модель не запустилась. Посмотри ошибку ниже и попробуй перезапустить.' : 'Загружаю модель с нативным вниманием 200K…';
+      els.welcomeNote.hidden = false;
       els.welcomeNote.innerHTML = 'Первый запуск скачивает llama.cpp и модель Qwen3.5 в папку <b>runtime/</b> (≈1,2 ГБ). Модель работает локально: интернет для ответов не нужен.';
     }
 
@@ -482,16 +485,16 @@
     }
 
     // profile / sidebar-foot
-    els.profileName.textContent = cloud ? 'Гость · демо' : (st.user_name || 'Minio AI');
-    els.versionSide.textContent = 'v' + (st.version || '2.2.0') + (cloud ? ' · демо' : (ready ? ' · 200K' : ' · запуск'));
-    els.contextCardTitle.textContent = cloud ? 'Демо-контекст 4K' : ('Контекст ' + formatK(st.context || 204800));
+    els.profileName.textContent = cloud ? 'Гость' : (st.user_name || 'Minio AI');
+    els.versionSide.textContent = 'v' + (st.version || '2.2.0') + (cloud ? '' : (ready ? ' · 200K' : ' · запуск'));
+    els.contextCardTitle.textContent = cloud ? 'Контекст' : ('Контекст ' + formatK(st.context || 204800));
     els.sidebarContext.textContent = cloud
-      ? ('Онлайн-демо ≈4K · ' + formatK(state.cloudChars) + ' / 16K симв.')
+      ? ('Занято ' + fmtNum(state.cloudChars || 0) + ' симв.')
       : ('Нативное внимание ' + formatK(st.context || 204800) + ' · занято ' + formatK(state.contextTokens));
 
     // composer
     if (cloud) {
-      els.composerChip.textContent = 'Онлайн-демо · 4K вместо 200K';
+      els.composerChip.textContent = 'Minio AI · онлайн';
       els.composerChip.classList.add('off');
     } else if (ready) {
       els.composerChip.textContent = (st.model || 'Qwen3.5') + ' · ' + formatK(st.context || 204800) + ' нативно';
@@ -500,21 +503,20 @@
       els.composerChip.textContent = 'Модель загружается…';
       els.composerChip.classList.add('off');
     }
-    els.composerHint.textContent = cloud
-      ? 'Демо: до 16 000 символов на запрос. Enter — отправить, Shift+Enter — новая строка.'
-      : 'Enter — отправить, Shift+Enter — новая строка. Модель может ошибаться.';
+    els.composerHint.textContent = 'Enter — отправить, Shift+Enter — новая строка. Модель может ошибаться.';
 
     // input availability
     const canType = ready;
     els.input.disabled = !canType;
-    els.input.placeholder = cloud ? 'Напиши сообщение Minio AI (демо)…' : (ready ? 'Напиши сообщение Minio AI…' : 'Модель загружается…');
+    els.input.placeholder = ready ? 'Напиши сообщение Minio AI…' : 'Модель загружается…';
     els.input.maxLength = cloud ? 600000 : Number(st.max_input_chars || 600000);
 
     // settings info grid
-    els.infoModel.textContent = cloud ? 'Онлайн-демо · ' + CLOUD_MODEL : ((st.model || '—') + (st.quant ? ' · ' + st.quant : ''));
-    els.infoDevice.textContent = cloud ? 'Облако Pollinations (бесплатно)' : (st.device || st.backend || '—');
-    els.infoContext.textContent = cloud ? '≈4K токенов (демо)' : (formatK(st.context || 204800) + (st.native_context ? ' из ' + formatK(st.native_context) + ' нативно' : ' нативно'));
-    els.infoVersion.textContent = 'v' + (st.version || '2.2.0') + ' · «' + (st.codename || 'Жёлтое солнце') + '»' + (cloud ? ' · сайт' : (st.public ? ' · публичный' : ''));
+    els.infoModel.textContent = cloud ? 'Minio AI' : ((st.model || '—') + (st.quant ? ' · ' + st.quant : ''));
+    els.infoDevice.textContent = cloud ? 'Облако' : (st.device || st.backend || '—');
+    els.infoContext.textContent = cloud ? '—' : (formatK(st.context || 204800) + (st.native_context ? ' из ' + formatK(st.native_context) + ' нативно' : ' нативно'));
+    els.infoVersion.textContent = 'v' + (st.version || '2.2.0') + ' · «' + (st.codename || 'Жёлтое солнце') + '»' + (cloud ? '' : (st.public ? ' · публичный' : ''));
+    if (els.settingsSub) els.settingsSub.textContent = cloud ? 'Онлайн-версия Minio AI: ответы без установки.' : 'Нативное внимание 200K, локальная модель Qwen3.5 через llama.cpp.';
 
     updateImageEntry();
     renderContextMeter();
@@ -565,15 +567,15 @@
       const limit = CLOUD_MAX_CHARS;
       const used = Math.min(limit, state.cloudChars || 0);
       const pct = Math.max(0, Math.min(100, (used / limit) * 100));
-      els.contextChip.textContent = 'Демо: ' + formatK(state.cloudChars || 0) + ' / 16K симв.';
-      els.contextChip.title = 'Онлайн-демо: ' + fmtNum(state.cloudChars || 0) + ' из 16 000 символов (≈4K токенов). Настоящее окно 200K — на локальном сервере Minio.';
-      els.contextCardHead.textContent = 'Онлайн-демо: окно ≈4K токенов';
-      els.contextCounter.textContent = fmtNum(state.cloudChars || 0) + ' / 16 000 символов';
+      els.contextChip.textContent = 'Контекст ' + fmtNum(state.cloudChars || 0) + ' симв.';
+      els.contextChip.title = 'Занято ' + fmtNum(state.cloudChars || 0) + ' символов в текущем диалоге.';
+      els.contextCardHead.textContent = 'Окно контекста';
+      els.contextCounter.textContent = fmtNum(state.cloudChars || 0) + ' символов';
       els.contextBar.style.width = pct + '%';
-      els.contextNote.textContent = 'Демо отправляет до 16 000 символов системного промпта и истории (≈4K токенов): самые старые сообщения отбрасываются. Настоящее нативное окно 200K доступно после подключения локального сервера Minio на твоём компьютере.';
+      els.contextNote.textContent = 'Модель получает системный промпт и историю диалога; при длинной переписке самые старые сообщения отбрасываются автоматически.';
       const n = state.messages.length;
       els.contextStatsChat.textContent = n + ' ' + plural(n, 'сообщение', 'сообщения', 'сообщений');
-      els.contextStatsFree.textContent = fmtNum(Math.max(0, limit - (state.cloudChars || 0))) + ' симв.';
+      els.contextStatsFree.textContent = '—';
     } else {
       const limit = Number(st.context || 204800);
       const used = Math.min(limit, state.contextTokens || 0);
@@ -589,7 +591,7 @@
       els.contextStatsFree.textContent = fmtNum(Math.max(0, limit - used));
     }
     els.sidebarContext.textContent = cloud
-      ? ('Онлайн-демо ≈4K · ' + formatK(state.cloudChars || 0) + ' / 16K симв.')
+      ? ('Занято ' + fmtNum(state.cloudChars || 0) + ' симв.')
       : ('Нативное внимание ' + formatK(st.context || 204800) + ' · занято ' + formatK(state.contextTokens || 0));
   }
 
@@ -1370,7 +1372,7 @@
     if (!hist.length || hist[hist.length - 1].role !== 'user') throw new Error('Нет сообщения пользователя для отправки.');
     const last = hist[hist.length - 1];
     if (sys.length + last.content.length > CLOUD_MAX_CHARS) {
-      throw new Error('Сообщение вместе с системным промптом не помещается в онлайн-демо (' + fmtNum(sys.length + last.content.length) + ' из 16 000 символов). Сократи текст или подключи локальный сервер Minio 200K — там нативное окно 200K токенов.');
+      throw new Error('Сообщение вместе с системным промптом не помещается в окно (' + fmtNum(sys.length + last.content.length) + ' из 16 000 символов). Сократи текст.');
     }
     let total = sys.length + last.content.length;
     const kept = [last];
@@ -1398,16 +1400,16 @@
   function friendlyCloudError(e) {
     const m = (e && e.message) || '';
     if (/Failed to fetch|NetworkError|Load failed|network/i.test(m)) {
-      return 'Не удалось связаться с онлайн-демо (нет интернета или сервис недоступен). Попробуй ещё раз или подключи локальный сервер Minio 200K.';
+      return 'Не удалось связаться с сервером (нет интернета или сервис недоступен). Попробуй ещё раз.';
     }
-    return m || 'Ошибка соединения с онлайн-демо.';
+    return m || 'Ошибка соединения.';
   }
   function cloudHttpMessage(status) {
-    if (status === 413) return 'Слишком длинный запрос для онлайн-демо (лимит ≈16 000 символов). Сократи сообщение или подключи локальный сервер Minio 200K — там нативное окно 200K токенов.';
-    if (status === 429) return 'Онлайн-демо перегружено или исчерпан лимит запросов. Подожди минуту и попробуй снова или подключи локальный сервер Minio 200K.';
-    if (status === 401 || status === 403) return 'Онлайн-демо отклонило запрос (HTTP ' + status + '). Попробуй позже или подключи локальный сервер Minio 200K.';
-    if (status >= 500) return 'Онлайн-демо временно недоступно (HTTP ' + status + '). Попробуй позже или подключи локальный сервер Minio 200K.';
-    return 'Онлайн-демо ответило ошибкой HTTP ' + status + '. Попробуй ещё раз.';
+    if (status === 413) return 'Слишком длинный запрос (лимит ≈16 000 символов). Сократи сообщение.';
+    if (status === 429) return 'Сервис перегружен или исчерпан лимит запросов. Подожди минуту и попробуй снова.';
+    if (status === 401 || status === 403) return 'Запрос отклонён (HTTP ' + status + '). Попробуй позже.';
+    if (status >= 500) return 'Сервис временно недоступен (HTTP ' + status + '). Попробуй позже.';
+    return 'Ошибка HTTP ' + status + '. Попробуй ещё раз.';
   }
 
   async function runCloudStream(st) {
@@ -1420,7 +1422,7 @@
     }
     if (payload.trimmed > 0 && !st.trimmedNotified) {
       st.trimmedNotified = true;
-      toast('Демо-режим: самые старые сообщения не отправлены (лимит 16 000 символов). Для полного контекста подключи локальный сервер 200K.', true);
+      toast('Самые старые сообщения не отправлены (лимит 16 000 символов).', true);
     }
     state.cloudChars = payload.chars;
     renderContextMeter();
@@ -1458,7 +1460,7 @@
       if (state.stream !== st) return;
       if (st.aborted) { onAbort(st); return; }
       if (content) onDelta(st, String(content));
-      if (!st.text) { onCloudError(st, 'Онлайн-демо вернуло пустой ответ. Попробуй ещё раз или подключи локальный сервер 200K.'); return; }
+      if (!st.text) { onCloudError(st, 'Сервис вернул пустой ответ. Попробуй ещё раз.'); return; }
       onCloudDone(st);
       return;
     }
@@ -1495,8 +1497,8 @@
     }
     if (state.stream !== st) return;
     if (st.aborted) { onAbort(st); return; }
-    if (errText) { onCloudError(st, 'Онлайн-демо: ' + errText); return; }
-    if (!st.text) { onCloudError(st, 'Онлайн-демо вернуло пустой ответ. Попробуй ещё раз или подключи локальный сервер 200K.'); return; }
+    if (errText) { onCloudError(st, errText); return; }
+    if (!st.text) { onCloudError(st, 'Сервис вернул пустой ответ. Попробуй ещё раз.'); return; }
     onCloudDone(st);
   }
 
@@ -1586,8 +1588,8 @@
     els.setSystem.value = s.system_prompt || '';
     els.setSystem.placeholder = 'Например: Отвечай кратко и по делу, используй списки.';
     els.setTemp.disabled = cloud; els.setTopP.disabled = cloud;
-    els.setTemp.title = cloud ? 'В онлайн-демо недоступно' : '';
-    els.setTopP.title = cloud ? 'В онлайн-демо недоступно' : '';
+    els.setTemp.title = cloud ? 'В онлайн-версии недоступно' : '';
+    els.setTopP.title = cloud ? 'В онлайн-версии недоступно' : '';
     els.setTemp.closest('.field').style.opacity = cloud ? '0.6' : '';
     els.setTopP.closest('.field').style.opacity = cloud ? '0.6' : '';
     els.settingsSaveBtn.disabled = false;
@@ -1599,7 +1601,7 @@
     const connected = state.driver === 'server' && !!state.serverBase;
     els.connectionStatus.textContent = connected
       ? ('Подключено: ' + state.serverBase)
-      : (state.lastConnectError ? 'Онлайн-демо · сервер не найден' : 'Онлайн-демо');
+      : (state.lastConnectError ? 'Сервер не найден' : 'Не подключено');
     els.disconnectServerBtn.hidden = !connected;
     els.connectServerBtn.disabled = !!state.connectBusy;
     els.connectServerBtn.textContent = state.connectBusy ? 'Подключаюсь…' : (connected ? 'Переподключиться' : 'Подключиться');
@@ -1648,7 +1650,7 @@
         saveCloudSettings(next);
         state.status = cloudStatus();
         closeModal(els.settingsModal);
-        toast('Настройки сохранены (онлайн-демо)');
+        toast('Настройки сохранены');
       } else {
         const body = {
           temperature: Math.round(temp * 1000) / 1000,
@@ -1795,7 +1797,7 @@
     state.lastConnectError = '';
     closeModal(els.settingsModal);
     initCloud();
-    toast('Отключено от локального сервера — снова онлайн-демо');
+    toast('Отключено от локального сервера');
   }
 
   async function initServer() {
@@ -2016,7 +2018,7 @@
 
   async function checkUpdates(manual) {
     if (state.driver !== 'server') {
-      if (manual) toast('Онлайн-демо обновляется автоматически. Для локальной версии 200K запусти MinioUpdate.bat.');
+      if (manual) toast('В онлайн-версии обновление применяется автоматически. Для локальной версии 200K запусти MinioUpdate.bat.');
       return;
     }
     if (updateBusy) return;
