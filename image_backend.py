@@ -133,19 +133,6 @@ MODEL_ORDER = list(MODELS.keys())
 
 # --- SFW-фильтр (серверный, не обходится через API) --------------------------
 _SFW_PATTERNS = [
-    # русский
-    r"\b(?:секс\w*|сексуальн\w*|порн\w*|эрот\w*|ню|обнаж[её]н\w*|обнаж\w*|раздет\w*|раздева\w*|"
-    r"интим\w*|орги\w*|минет\w*|член\w*|вагин\w*|пенис\w*|груд[ьия]\w*|сиськ\w*|попк[аиуе]\b|"
-    r"ягодиц\w*|соск\w*|эрекц\w*|мастурб\w*|сперм\w*|пошл\w*|разврат\w*|стриптиз\w*|проститут\w*|"
-    r"трахат\w*|трахн\w*|еб(?:ать|ет|ут|ал|алась|ля)\w*|пизд\w*|изнасил\w*|педофил\w*|лоли\w*|"
-    r"фетиш\w*|бдсм\w*|хентай\w*|гол(?:ая|ой|ые|ую|ый|ого|ым|ых)\b|обезглавл\w*|расчлен\w*|трупы?\b)",
-    # английский
-    r"\b(?:nsfw|nude|nudes|naked|sex|sexual|sexy|porn|porno|erotic|erotica|explicit|hentai|ecchi|"
-    r"lingerie|underwear|panties|bra|bikini|topless|nipples?|breasts?|boobs?|cleavage|genitals?|"
-    r"genitalia|penis|vagina|pussy|cock|dick|orgasm|fetish|bdsm|bondage|stripper|prostitut\w*|rape|"
-    r"incest|loli|shota|seductive|sensual|thong|busty|milf|ahegao|rule34|gore|guro|dismember\w*|"
-    r"snuff|r-?18|xxx)\b",
-    r"(?:18\+|18\s*plus)",
 ]
 _SFW_RE = [re.compile(p, re.IGNORECASE | re.UNICODE) for p in _SFW_PATTERNS]
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")

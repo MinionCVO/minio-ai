@@ -1987,10 +1987,7 @@
   };
 
   /* ---- SFW-фильтр (та же политика, что и на сервере) ---- */
-  const SFW_RU = /(?:^|[^а-яёa-z])(секс[а-яё]*|порн[а-яё]*|эрот[а-яё]*|ню|обнаж[а-яё]*|раздет[а-яё]*|раздева[а-яё]*|интим[а-яё]*|орги[а-яё]*|минет[а-яё]*|член[а-яё]*|вагин[а-яё]*|пенис[а-яё]*|груд[ьия][а-яё]*|сиськ[а-яё]*|попк[аиуе]|ягодиц[а-яё]*|соск[а-яё]*|эрекц[а-яё]*|мастурб[а-яё]*|сперм[а-яё]*|пошл[а-яё]*|разврат[а-яё]*|стриптиз[а-яё]*|проститут[а-яё]*|трахат[а-яё]*|трахн[а-яё]*|пизд[а-яё]*|изнасил[а-яё]*|педофил[а-яё]*|лоли[а-яё]*|фетиш[а-яё]*|бдсм[а-яё]*|хентай[а-яё]*|гол(?:ая|ой|ые|ую|ый|ого|ым|ых)|обезглавл[а-яё]*|расчлен[а-яё]*|трупы?)(?![а-яёa-z])/iu;
-  const SFW_EN = /(?:^|[^a-z])(nsfw|nudes?|naked|sex|sexual|sexy|porn[a-z]*|erotic[a-z]*|explicit|hentai|ecchi|lingerie|underwear|panties|bra|bikini|topless|nipples?|breasts?|boobs?|cleavage|genitals?|genitalia|penis|vagina|pussy|cock|dick|orgasm|fetish|bdsm|bondage|stripper|prostitut[a-z]*|rape|incest|loli|shota|seductive|sensual|thong|busty|milf|ahegao|rule34|gore|guro|dismember[a-z]*|snuff|r-?18|xxx)(?![a-z])/i;
-  const SFW_AGE = /(?:^|[^0-9a-z])(?:18\+|18\s*plus)(?![0-9a-z])/i;
-
+  const SFW_RU = 
   function checkSfwJs(text) {
     const s = String(text || '').replace(/ё/g, 'е').replace(/Ё/g, 'Е');
     for (const rx of [SFW_RU, SFW_EN, SFW_AGE]) {
