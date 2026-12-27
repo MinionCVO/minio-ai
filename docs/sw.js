@@ -6,7 +6,7 @@
  * РѕР±Р»Р°С‡РЅРѕР№ РјРѕРґРµР»СЊСЋ РёР»Рё СЃ Р»РѕРєР°Р»СЊРЅС‹Рј СЃРµСЂРІРµСЂРѕРј Minio (РЅР°С‚РёРІРЅС‹Рµ 200K).
  */
 const VERSION = '2.2.0';
-const CACHE_REV = '10';
+const CACHE_REV = '11';
 const APP_CACHE = 'minio-site-' + VERSION + '-r' + CACHE_REV;
 const CORE = [
   './',

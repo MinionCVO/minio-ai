@@ -1986,24 +1986,11 @@
     cancelling: 'Останавливаю…', done: 'Готово', cancelled: 'Отменено', error: 'Ошибка генерации',
   };
 
-  /* ---- SFW-фильтр (та же политика, что и на сервере) ---- */
-  const SFW_RU = 
-  function checkSfwJs(text) {
-    const s = String(text || '').replace(/ё/g, 'е').replace(/Ё/g, 'Е');
-    for (const rx of [SFW_RU, SFW_EN, SFW_AGE]) {
-      const m = s.match(rx);
-      if (m) {
-        const word = String(m[1] || m[0]).replace(/^[^а-яёa-z0-9]+/i, '').trim();
-        return {
-          ok: false, word,
-          error: 'Генератор Minio создаёт только безопасные (SFW) изображения: без эротики, обнажённости, сексуального и жестокого контента (сработало слово «' + word.slice(0, 40) + '»). Опиши другую, безопасную сцену.',
-        };
-      }
-    }
+  /* SFW-фильтр отключён пользователем. */
+  function checkSfwJs(_text) {
     return { ok: true, word: '', error: '' };
   }
 
-  /* ---- распознавание просьбы «нарисуй …» ---- */
   function extractImagePrompt(raw) {
     let s = String(raw || '').trim();
     s = s.replace(/^(?:(?:пожалуйста|слушай|эй|окей|ок|давай|ну|could you|can you|would you|will you|please)[,\s]+)+/i, '');
