@@ -1,12 +1,12 @@
-/* Minio AI — service worker публичного сайта (GitHub Pages).
- * Обновляет оболочку приложения (HTML/CSS/JS) без потери localStorage:
- * чаты, настройки и тема остаются в браузере.
- * Тяжёлая браузерная модель 88M (ONNX) больше не используется: сайт 2.2 —
- * это лёгкий интерфейс в духе DeepSeek/ChatGPT, который работает с
- * облачной моделью или с локальным сервером Minio (нативные 200K).
+/* Minio AI вЂ” service worker РїСѓР±Р»РёС‡РЅРѕРіРѕ СЃР°Р№С‚Р° (GitHub Pages).
+ * РћР±РЅРѕРІР»СЏРµС‚ РѕР±РѕР»РѕС‡РєСѓ РїСЂРёР»РѕР¶РµРЅРёСЏ (HTML/CSS/JS) Р±РµР· РїРѕС‚РµСЂРё localStorage:
+ * С‡Р°С‚С‹, РЅР°СЃС‚СЂРѕР№РєРё Рё С‚РµРјР° РѕСЃС‚Р°СЋС‚СЃСЏ РІ Р±СЂР°СѓР·РµСЂРµ.
+ * РўСЏР¶С‘Р»Р°СЏ Р±СЂР°СѓР·РµСЂРЅР°СЏ РјРѕРґРµР»СЊ 88M (ONNX) Р±РѕР»СЊС€Рµ РЅРµ РёСЃРїРѕР»СЊР·СѓРµС‚СЃСЏ: СЃР°Р№С‚ 2.2 вЂ”
+ * СЌС‚Рѕ Р»С‘РіРєРёР№ РёРЅС‚РµСЂС„РµР№СЃ РІ РґСѓС…Рµ DeepSeek/ChatGPT, РєРѕС‚РѕСЂС‹Р№ СЂР°Р±РѕС‚Р°РµС‚ СЃ
+ * РѕР±Р»Р°С‡РЅРѕР№ РјРѕРґРµР»СЊСЋ РёР»Рё СЃ Р»РѕРєР°Р»СЊРЅС‹Рј СЃРµСЂРІРµСЂРѕРј Minio (РЅР°С‚РёРІРЅС‹Рµ 200K).
  */
 const VERSION = '2.2.0';
-const CACHE_REV = '8';
+const CACHE_REV = '9';
 const APP_CACHE = 'minio-site-' + VERSION + '-r' + CACHE_REV;
 const CORE = [
   './',
@@ -22,7 +22,7 @@ const CORE = [
 ];
 
 self.addEventListener('install', (event) => {
-  // Новый SW сразу становится активным, чтобы не ждать закрытия вкладок.
+  // РќРѕРІС‹Р№ SW СЃСЂР°Р·Сѓ СЃС‚Р°РЅРѕРІРёС‚СЃСЏ Р°РєС‚РёРІРЅС‹Рј, С‡С‚РѕР±С‹ РЅРµ Р¶РґР°С‚СЊ Р·Р°РєСЂС‹С‚РёСЏ РІРєР»Р°РґРѕРє.
   self.skipWaiting();
   event.waitUntil((async () => {
     const cache = await caches.open(APP_CACHE);
@@ -43,9 +43,9 @@ self.addEventListener('activate', (event) => {
     await self.clients.claim();
   })();
   event.waitUntil(ready);
-  // Если у пользователя была старая оболочка (старый кеш) — один раз
-  // перезагружаем открытые вкладки, чтобы они получили свежие HTML/JS/CSS.
-  // navigate не блокирует activate (иначе возможен deadlock).
+  // Р•СЃР»Рё Сѓ РїРѕР»СЊР·РѕРІР°С‚РµР»СЏ Р±С‹Р»Р° СЃС‚Р°СЂР°СЏ РѕР±РѕР»РѕС‡РєР° (СЃС‚Р°СЂС‹Р№ РєРµС€) вЂ” РѕРґРёРЅ СЂР°Р·
+  // РїРµСЂРµР·Р°РіСЂСѓР¶Р°РµРј РѕС‚РєСЂС‹С‚С‹Рµ РІРєР»Р°РґРєРё, С‡С‚РѕР±С‹ РѕРЅРё РїРѕР»СѓС‡РёР»Рё СЃРІРµР¶РёРµ HTML/JS/CSS.
+  // navigate РЅРµ Р±Р»РѕРєРёСЂСѓРµС‚ activate (РёРЅР°С‡Рµ РІРѕР·РјРѕР¶РµРЅ deadlock).
   ready.then(async () => {
     if (!hadStale) return;
     try {
@@ -68,7 +68,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (req.headers.has('range')) return;
 
-  // Страницы: сначала сеть (свежий index.html), при офлайне — кеш.
+  // РЎС‚СЂР°РЅРёС†С‹: СЃРЅР°С‡Р°Р»Р° СЃРµС‚СЊ (СЃРІРµР¶РёР№ index.html), РїСЂРё РѕС„Р»Р°Р№РЅРµ вЂ” РєРµС€.
   if (req.mode === 'navigate') {
     event.respondWith((async () => {
       try {
@@ -86,8 +86,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Оболочка приложения: stale-while-revalidate.
-  // Важно: event.waitUntil нельзя вызывать после await — только respondWith.
+  // РћР±РѕР»РѕС‡РєР° РїСЂРёР»РѕР¶РµРЅРёСЏ: stale-while-revalidate.
+  // Р’Р°Р¶РЅРѕ: event.waitUntil РЅРµР»СЊР·СЏ РІС‹Р·С‹РІР°С‚СЊ РїРѕСЃР»Рµ await вЂ” С‚РѕР»СЊРєРѕ respondWith.
   event.respondWith((async () => {
     const cached = await caches.match(req, { ignoreSearch: req.destination === 'script' || req.destination === 'style' });
     const network = fetch(req).then((resp) => {

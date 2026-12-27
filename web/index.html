@@ -298,6 +298,19 @@
         </label>
       </div>
 
+      <details class="image-token" id="imageTokenBox">
+        <summary>Токен Hugging Face <small id="imageTokenState">не задан · общая квота 2 мин GPU/сутки на адрес</small></summary>
+        <div class="image-token-body">
+          <p class="image-token-help">Онлайн-генерация использует бесплатные GPU-квоты Hugging Face (ZeroGPU): без токена — 2 минуты в сутки на адрес, с токеном бесплатного аккаунта — 5 минут в сутки на аккаунт (квота обновляется через 24 ч после первого запроса). Токен нужен только для онлайн-режима, хранится только в этом браузере и отправляется только на huggingface.co и hf.space. <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener noreferrer">Создать токен</a>: «Create new token» → тип «Read» → скопируй и вставь сюда.</p>
+          <div class="image-token-row">
+            <input type="password" id="imageToken" placeholder="hf_…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Токен Hugging Face">
+            <button type="button" class="ghost-btn" id="imageTokenSave">Сохранить</button>
+            <button type="button" class="ghost-btn" id="imageTokenClear" hidden>Убрать</button>
+          </div>
+          <p class="image-token-msg" id="imageTokenMsg" hidden></p>
+        </div>
+      </details>
+
       <div class="image-progress" id="imageProgress" hidden>
         <div class="load-row">
           <span class="load-label" id="imageStage">Запускаю генератор…</span>
@@ -319,7 +332,7 @@
         </div>
       </div>
 
-      <p class="archive-note image-foot-note">Картинка не сохраняется в папке проекта: она остаётся в браузере и скачивается только по кнопке. Генератор создаёт только безопасные (SFW) изображения: без эротики, обнажённости и жестокости. Онлайн-режим использует открытые Hugging Face Spaces моделей Z-Image Turbo, FLUX.2 Klein 4B, Anima и Illustrious XL v2.0 (у бесплатного анонимного доступа есть лимит GPU-запросов); локальный режим рисует выбранной моделью на видеокарте компьютера.</p>
+      <p class="archive-note image-foot-note">Картинка не сохраняется в папке проекта: она остаётся в браузере и скачивается только по кнопке. Генератор создаёт только безопасные (SFW) изображения: без эротики, обнажённости и жестокости. Онлайн-режим использует открытые Hugging Face Spaces моделей Z-Image Turbo, FLUX.2 Klein 4B, Anima и Illustrious XL v2.0 и бесплатные GPU-квоты Hugging Face: без токена — 2 мин в сутки на адрес, с бесплатным токеном HF — 5 мин в сутки на аккаунт (токен хранится только в этом браузере); локальный режим рисует выбранной моделью на видеокарте компьютера.</p>
 
       <div class="archive-actions image-actions">
         <button type="button" class="ghost-btn" data-close="imageModal">Закрыть</button>

@@ -44,6 +44,8 @@
     imageBtn: $('imageBtn'), imageBtnTop: $('imageBtnTop'), imageModal: $('imageModal'), imageSub: $('imageSub'), imagePrompt: $('imagePrompt'),
     imageChips: $('imageChips'), imageModel: $('imageModel'), imageModelField: $('imageModelField'),
     imageSize: $('imageSize'), imageSizeField: $('imageSizeField'), imageSteps: $('imageSteps'), imageStepsField: $('imageStepsField'), imageSeed: $('imageSeed'),
+    imageTokenBox: $('imageTokenBox'), imageToken: $('imageToken'), imageTokenSave: $('imageTokenSave'), imageTokenClear: $('imageTokenClear'),
+    imageTokenState: $('imageTokenState'), imageTokenMsg: $('imageTokenMsg'),
     imageProgress: $('imageProgress'), imageStage: $('imageStage'), imagePercent: $('imagePercent'),
     imageBar: $('imageBar'), imageBarWrap: $('imageBarWrap'), imageNote: $('imageNote'), imageCancelBtn: $('imageCancelBtn'),
     imageError: $('imageError'), imageResult: $('imageResult'), imageOut: $('imageOut'), imageMeta: $('imageMeta'),
@@ -2044,7 +2046,9 @@
   const IMAGE_MODEL_ORDER = ['zimage', 'klein', 'anima', 'illustrious'];
   const CLOUD_IMAGE_MAX_PROMPT = 1500;
   const CLOUD_IMAGE_TIMEOUT_MS = 4 * 60 * 1000;
-  const CLOUD_IMAGE_QUOTA_MSG = 'Бесплатный лимит GPU-запросов Hugging Face на этом адресе исчерпан. Попробуй позже (лимит обновляется в течение суток) или запусти локальную версию Minio AI — она рисует выбранной моделью на твоём компьютере.';
+  const HF_TOKEN_KV = 'minio.hf.token.v1';
+  const CLOUD_IMAGE_QUOTA_MSG = 'Бесплатный лимит GPU-запросов Hugging Face на этом адресе исчерпан (без токена — 2 мин GPU в сутки). Попробуй позже, вставь свой бесплатный токен HF в окне «Картинки» → «Токен Hugging Face» (с ним квота 5 мин в сутки на аккаунт) или запусти локальную версию Minio AI — она рисует выбранной моделью на твоём компьютере.';
+  const CLOUD_IMAGE_QUOTA_TOKEN_MSG = 'Бесплатный лимит GPU-запросов Hugging Face по твоему токену исчерпан (5 мин GPU в сутки для бесплатного аккаунта; квота обновится через 24 ч после первого запроса). Попробуй позже, замени токен в окне «Картинки» → «Токен Hugging Face» или запусти локальную версию Minio AI — она рисует выбранной моделью на твоём компьютере.';
   const CLOUD_NEG_ANIMA = 'nsfw, nude, naked, explicit, sexual, erotic, lingerie, underwear, cleavage, nipples, genitals, blood, gore, violence, text, watermark, logo, low quality, worst quality, blurry, deformed, extra limbs, bad anatomy';
   const CLOUD_NEG_SDXL = 'worst quality, bad quality, lowres, bad anatomy, nsfw, nude, naked, explicit, sexual, erotic, lingerie, underwear, cleavage, blood, gore, violence, watermark, logo, signature, blurry, deformed, extra limbs';
   const CLOUD_IMAGE_MODELS = {
@@ -2125,7 +2129,22 @@
     return 'zimage';
   }
 
-  function cloudSpaceQuotaError() { return new Error(CLOUD_IMAGE_QUOTA_MSG); }
+  /* Токен Hugging Face (необязательно): даёт личную бесплатную квоту 5 мин GPU/сутки вместо общих 2 мин на адрес. */
+  function hfToken() {
+    try { return String(localStorage.getItem(HF_TOKEN_KV) || '').trim(); } catch (e) { return ''; }
+  }
+  function setHfToken(tok) {
+    try { if (tok) localStorage.setItem(HF_TOKEN_KV, tok); else localStorage.removeItem(HF_TOKEN_KV); } catch (e) { /* ignore */ }
+  }
+  function maskToken(tok) {
+    const t = String(tok || '');
+    return t.length > 12 ? (t.slice(0, 6) + '…' + t.slice(-4)) : 'hf_…';
+  }
+  function cloudSpaceQuotaError() {
+    const e = new Error(hfToken() ? CLOUD_IMAGE_QUOTA_TOKEN_MSG : CLOUD_IMAGE_QUOTA_MSG);
+    e.code = 'quota';
+    return e;
+  }
   function cloudSpaceErrorText(raw) {
     const s = String(raw == null ? '' : raw).trim();
     if (!s || s === 'null') return '';
@@ -2153,6 +2172,11 @@
   }
   function cloudSpaceHttpError(model, status, raw) {
     if (/ZeroGPU|exceeded your ZeroGPU|quota/i.test(String(raw || ''))) return cloudSpaceQuotaError();
+    if (status === 401 || status === 403) {
+      return new Error(hfToken()
+        ? 'Hugging Face отклонил токен (HTTP ' + status + '). Проверь токен в окне «Картинки» → «Токен Hugging Face»: нужен действующий токен с доступом Read (или Fine-grained с правом на чтение).'
+        : 'Сервис модели ' + model.name + ' запретил доступ (HTTP ' + status + '). Попробуй ещё раз или выбери другую модель.');
+    }
     if (status === 429) return new Error('Сервис модели ' + model.name + ' перегружен (HTTP 429). Попробуй ещё раз через минуту или выбери другую модель.');
     if (status === 404 || status === 410) return new Error('Сервис модели ' + model.name + ' больше недоступен (HTTP ' + status + '). Выбери другую модель или запусти локальную версию Minio AI.');
     if (status >= 500) return new Error('Сервис модели ' + model.name + ' временно недоступен (HTTP ' + status + '). Попробуй позже или выбери другую модель.');
@@ -2218,11 +2242,13 @@
     };
     try {
       const callUrl = model.host + '/gradio_api/call/' + model.api;
+      const token = hfToken();
+      const authHeaders = token ? { Authorization: 'Bearer ' + token } : {};
       let res;
       try {
         res = await fetch(callUrl, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders),
           body: JSON.stringify({ data: model.build(prompt, size, seed) }),
           signal: ctrl.signal, cache: 'no-store',
         });
@@ -2250,7 +2276,7 @@
       let sres;
       try {
         sres = await fetch(callUrl + '/' + encodeURIComponent(eid), {
-          method: 'GET', headers: { Accept: 'text/event-stream' }, signal: ctrl.signal, cache: 'no-store',
+          method: 'GET', headers: Object.assign({ Accept: 'text/event-stream' }, authHeaders), signal: ctrl.signal, cache: 'no-store',
         });
       } catch (e) {
         const ae = abortOrTimeout(e); if (ae) throw ae;
@@ -2687,9 +2713,81 @@
     if (stepsLabel) stepsLabel.innerHTML = 'Шаги <small>(' + lo + '–' + hi + ', по умолчанию ' + def + ')</small>';
   }
 
+  function setImageTokenMsg(text, isError) {
+    if (!els.imageTokenMsg) return;
+    els.imageTokenMsg.textContent = text || '';
+    els.imageTokenMsg.hidden = !text;
+    els.imageTokenMsg.classList.toggle('is-error', !!isError);
+  }
+  function syncImageTokenUi() {
+    const tok = hfToken();
+    if (els.imageTokenState) {
+      els.imageTokenState.textContent = tok
+        ? ('задан ' + maskToken(tok) + ' · квота по аккаунту HF (5 мин GPU/сутки бесплатно)')
+        : 'не задан · общая квота 2 мин GPU/сутки на адрес';
+    }
+    if (els.imageToken) els.imageToken.placeholder = tok ? ('сохранён: ' + maskToken(tok) + ' (вставь новый, чтобы заменить)') : 'hf_…';
+    if (els.imageTokenClear) els.imageTokenClear.hidden = !tok;
+  }
+  async function saveImageToken() {
+    const raw = String((els.imageToken && els.imageToken.value) || '').trim();
+    setImageTokenMsg('', false);
+    if (!raw) {
+      setImageTokenMsg('Вставь токен Hugging Face (он начинается с hf_…).', true);
+      try { els.imageToken.focus(); } catch (e) {}
+      return;
+    }
+    if (!/^hf_[A-Za-z0-9_-]{6,}$/.test(raw)) {
+      setImageTokenMsg('Это не похоже на токен Hugging Face: токен начинается с hf_ и состоит из букв, цифр, «_» и «-».', true);
+      try { els.imageToken.focus(); } catch (e) {}
+      return;
+    }
+    const btn = els.imageTokenSave;
+    if (btn) { btn.disabled = true; btn.textContent = 'Проверяю…'; }
+    let who = null;
+    let netFail = false;
+    try {
+      const r = await fetchWithTimeout('https://huggingface.co/api/whoami-v2', {
+        method: 'GET', headers: { Authorization: 'Bearer ' + raw }, cache: 'no-store',
+      }, 15000);
+      if (r.ok) {
+        try { who = await r.json(); } catch (e) { who = {}; }
+      } else if (r.status === 401 || r.status === 403) {
+        setImageTokenMsg('Hugging Face не принял этот токен (HTTP ' + r.status + '). Проверь, что токен скопирован целиком и у него доступ Read (или Fine-grained с правом на чтение).', true);
+        return;
+      } else {
+        netFail = true;
+      }
+    } catch (e) {
+      netFail = true;
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Сохранить'; }
+    }
+    setHfToken(raw);
+    if (els.imageToken) els.imageToken.value = '';
+    syncImageTokenUi();
+    if (who && !netFail) {
+      const name = String(who.name || (who.user && who.user.name) || '').slice(0, 60);
+      setImageTokenMsg('Токен принят' + (name ? ' (' + name + ')' : '') + '. Запросы к Hugging Face теперь идут от твоего аккаунта: бесплатная квота — 5 мин GPU в сутки, она обновляется через 24 ч после первого запроса.', false);
+    } else {
+      setImageTokenMsg('Токен сохранён в этом браузере, но проверить его сейчас не удалось (нет связи с huggingface.co). Он будет использован при следующей генерации.', true);
+    }
+  }
+  function clearImageToken() {
+    setHfToken('');
+    if (els.imageToken) els.imageToken.value = '';
+    syncImageTokenUi();
+    setImageTokenMsg('Токен удалён из этого браузера.', false);
+  }
+
   function configureImageModal() {
     const cloud = state.driver === 'cloud';
     if (els.imageSub) els.imageSub.textContent = imageSubDefault();
+    if (els.imageTokenBox) {
+      els.imageTokenBox.hidden = !cloud;
+      if (!cloud) els.imageTokenBox.open = false;
+    }
+    syncImageTokenUi();
     fillImageModelSelect(cloud);
   }
 
@@ -2861,7 +2959,7 @@
     els.imagePercent.textContent = '';
     els.imageCancelBtn.hidden = false;
     els.imageCancelBtn.disabled = false;
-    els.imageNote.textContent = 'Модель ' + cm.name + ' (открытый Hugging Face Space): обычно 5–30 секунд. У бесплатного анонимного доступа есть лимит GPU-запросов на адрес.';
+    els.imageNote.textContent = 'Модель ' + cm.name + ' (открытый Hugging Face Space): обычно 5–30 секунд. Без токена HF — общая квота 2 мин GPU в сутки на адрес, с бесплатным токеном HF — 5 мин в сутки на аккаунт.';
     try {
       const res = await cloudGenerateImage(prompt, { model: cm.id, size, seed, signal: ctrl.signal });
       state.imageCloudStarting = false;
@@ -2886,6 +2984,13 @@
       } else {
         const msg = (e && e.message) || 'Не удалось создать картинку';
         imageShowError(msg);
+        if (e && e.code === 'quota' && els.imageTokenBox) {
+          els.imageTokenBox.open = true;
+          syncImageTokenUi();
+          setImageTokenMsg(hfToken()
+            ? 'Квота по сохранённому токену исчерпана. Можно вставить другой токен HF или подождать обновления квоты (через 24 ч после первого запроса).'
+            : 'Без токена квота общая на адрес (2 мин GPU в сутки) и уже израсходована. Вставь бесплатный токен Hugging Face (доступ Read) — с ним квота 5 мин в сутки на твой аккаунт.', true);
+        }
         if (els.imageResult) els.imageResult.hidden = !state.imageLast;
       }
     }
@@ -3103,6 +3208,16 @@
     if (els.imageGenBtn) els.imageGenBtn.addEventListener('click', startImageGenerate);
     if (els.imageCancelBtn) els.imageCancelBtn.addEventListener('click', cancelImageGenerate);
     if (els.imageAgainBtn) els.imageAgainBtn.addEventListener('click', imageAgain);
+    if (els.imageTokenSave) els.imageTokenSave.addEventListener('click', () => { saveImageToken(); });
+    if (els.imageTokenClear) els.imageTokenClear.addEventListener('click', clearImageToken);
+    if (els.imageToken) {
+      els.imageToken.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') { ev.preventDefault(); saveImageToken(); }
+      });
+      els.imageToken.addEventListener('input', () => {
+        if (els.imageTokenMsg && els.imageTokenMsg.classList.contains('is-error')) setImageTokenMsg('', false);
+      });
+    }
     if (els.imageModel) els.imageModel.addEventListener('change', () => { imageShowError(''); syncImageModelFields(true); });
     if (els.imageSize) els.imageSize.addEventListener('change', () => { imageShowError(''); syncImageModelFields(true); });
     if (els.imageChips) els.imageChips.addEventListener('click', (ev) => {
