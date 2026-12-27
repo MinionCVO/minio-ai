@@ -25,15 +25,15 @@ import urllib.parse
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.2.0"
 DEFAULT_REPO = "MinionCVO/minio-ai"
 DEFAULT_BRANCH = "main"
 
 # Что обновляем: только файлы приложения. Всё остальное не трогаем.
 ALLOWED_FILES = {
-    "web_server.py", "chat.py", "net_skills.py", "vision_skills.py",
+    "web_server.py", "llm_backend.py", "image_backend.py", "chat.py", "net_skills.py", "vision_skills.py",
     "online_learn.py", "minio.py", "bpe.py", "updater.py",
-    "MinioWeb.cs", "MinioWeb.exe", "README.md",
+    "MinioWeb.cs", "MinioWeb.exe", "README.md", "HISTORY_88M.md",
     "minio_web.bat", "chat.bat", "minio.bat", "MinioUpdate.bat", "MinioPublic.bat", "MinioPublic.ps1",
 }
 ALLOWED_DIRS = ("web/", "docs/", ".github/")
@@ -41,6 +41,7 @@ PROTECTED_TOP = {
     "chat_memory.json", "web_chats.json", "web_cache.json", "update_state.json",
     "models", "data", "python", "pylib", ".git", "out", "out_images",
     "out_chat", "out_chat_100m", "out_chat_big", "out_chat_bpe_mix", "out_chat_char",
+    "runtime",
 }
 
 

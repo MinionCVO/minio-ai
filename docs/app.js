@@ -1,1063 +1,2198 @@
-/* Minio AI Web — статическая версия для GitHub Pages.
- * Модель Minio 88M (ONNX int8) работает прямо в браузере через onnxruntime-web (WASM).
- */
-import * as ort from './vendor/ort/ort.wasm.bundle.min.mjs';
+/* Minio AI 2.2 «Жёлтое солнце» — единый клиент для локального сервера (app)
+ * и статического сайта GitHub Pages (site). Без внешних библиотек. */
+(() => {
+  'use strict';
 
-ort.env.wasm.wasmPaths = new URL('./vendor/ort/', import.meta.url).href;
-ort.env.wasm.numThreads = 1;
-ort.env.wasm.simd = true;
-ort.env.logLevel = 'error';
+  const IS_SITE = window.MINIO_BUILD === 'site';
 
-const MODEL_URL = './model/model_int8.onnx';
-const VOCAB_URL = './vocab.json';
-const LAYERS = 12;
-const HEADS = 12;
-const HEAD_DIM = 64;
-const MAX_NEW_TOKENS = 110;
-const MAX_CTX = 448;
-const TRIM_TO = 280;
-const GEN_TEMP = 0.6;
-const GEN_TOPK = 20;
-const MAX_INPUT_CHARS = 700;
-const SITE_VERSION = '2.1.0';
-const ARCHIVE_MAX_TOKENS = 200000;
-const ARCHIVE_PROMPT_TOKENS = 84;
+  const $ = (id) => document.getElementById(id);
 
-const LS = {
-  messages: 'minio.site.messages.v1',
-  history: 'minio.site.history.v1',
-  theme: 'minio.site.theme',
-  archive: 'minio.site.archive.v1',
-  settings: 'minio.site.settings.v1',
-};
-
-const STAR_SVG = '<svg viewBox="0 0 32 32" width="17" height="17" aria-hidden="true"><path d="M16 2.5c1.3 6.9 5.6 11.2 12.5 12.5C21.6 16.3 17.3 20.6 16 27.5 14.7 20.6 10.4 16.3 3.5 15 10.4 13.7 14.7 9.4 16 2.5Z" fill="currentColor"/></svg>';
-const ASSISTANT_AVATAR_HTML = '<img src="avatar.svg" alt="" width="34" height="34">';
-const USER_SVG = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>';
-const ARROW_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
-const STOP_SVG = '<span class="stop-square" aria-hidden="true"></span>';
-
-const ARCHIVE_STOP = new Set((
-  'и в во не что он на я с со как а то все она так его но да ты к у же вы за бы по ' +
-  'только ее мне было вот от меня еще нет о из ему теперь когда даже ну вдруг ли если ' +
-  'или ни быть был него до вас нибудь опять уж вам сказал ведь там потом себя ничего ей ' +
-  'может они тут где есть надо ней для мы тебя их чем была сам чтоб без будто человек ' +
-  'чего раз тоже себе под жизнь будет ж тогда кто этот того потому этого какой совсем ' +
-  'ним здесь этом один почти мой тем чтобы нее сейчас были куда зачем всех никогда ' +
-  'можно при наконец два об другой хоть после над больше тот через эти нас про всего ' +
-  'них какая много разве три эту моя впрочем хорошо свою этой перед иногда лучше чуть ' +
-  'том нельзя такой им более всегда конечно всю между это чтобы также такая такие каких ' +
-  'the a an of to in is are was were be been am on at for and or but with as by from ' +
-  'this that it its i you he she we they me my your our not no yes do does did have has ' +
-  'had will would can could should about into over than then them there what which who ' +
-  'whom whose when where why how all any both each few more most other some such only own ' +
-  'same so too very just привет приветик здравствуй здравствуйте пока спасибо пожалуйста ' +
-  'hello hi hey thanks thank please okay хорошо ладно давай'
-).split(/\s+/));
-
-const $ = (id) => document.getElementById(id);
-const els = {
-  welcome: $('welcome'),
-  messages: $('messages'),
-  chatScroll: $('chatScroll'),
-  composer: $('composer'),
-  input: $('input'),
-  sendBtn: $('sendBtn'),
-  clearBtn: $('clearBtn'),
-  themeBtn: $('themeBtn'),
-  badge: $('modelBadge'),
-  badgeText: $('modelBadgeText'),
-  archiveBadge: $('archiveBadge'),
-  settingsBtn: $('settingsBtn'),
-  settingsModal: $('settingsModal'),
-  versionLabel: $('versionLabel'),
-  archiveCounter: $('archiveCounter'),
-  archiveBar: $('archiveBar'),
-  archivePairs: $('archivePairs'),
-  archivePct: $('archivePct'),
-  settingArchive: $('settingArchive'),
-  clearArchiveBtn: $('clearArchiveBtn'),
-  checkUpdateBtn: $('checkUpdateBtn'),
-  updateBar: $('updateBar'),
-  updateText: $('updateText'),
-  updateReloadBtn: $('updateReloadBtn'),
-  updateCloseBtn: $('updateCloseBtn'),
-  loadPanel: $('loadPanel'),
-  loadLabel: $('loadLabel'),
-  loadPct: $('loadPct'),
-  loadNote: $('loadNote'),
-  progress: document.querySelector('.progress'),
-  progressBar: $('progressBar'),
-  retryBtn: $('retryBtn'),
-  suggestions: $('suggestions'),
-  toast: $('toast'),
-};
-
-const state = {
-  messages: [],
-  history: [],
-  archive: [],
-  archiveEnabled: true,
-  ready: false,
-  busy: false,
-  stopRequested: false,
-  tok: null,
-  engine: null,
-  cacheValid: false,
-  cacheLen: 0,
-};
-
-/* ----------------------------- tokenizer ----------------------------- */
-const SPLIT_RE = / ?[A-Za-zА-Яа-яЁё]+| ?\d+| ?[^\sA-Za-zА-Яа-яЁё\d]|\s+/g;
-
-class BPETokenizer {
-  constructor(obj) {
-    this.chars = obj.chars || [];
-    this.merges = obj.merges || [];
-    this.itos = [];
-    this.stoi = new Map();
-    for (const c of this.chars) this._add(c);
-    for (const m of this.merges) this._add(m[0] + m[1]);
-    this.ranks = new Map();
-    for (let i = 0; i < this.merges.length; i++) {
-      this.ranks.set(this.merges[i][0] + '\u0000' + this.merges[i][1], i);
-    }
-    this.cache = new Map();
-    this.nlId = this.stoi.has('\n') ? this.stoi.get('\n') : 0;
-  }
-  _add(tok) {
-    if (!this.stoi.has(tok)) {
-      this.stoi.set(tok, this.itos.length);
-      this.itos.push(tok);
-    }
-  }
-  _encodePiece(piece) {
-    const cached = this.cache.get(piece);
-    if (cached) return cached;
-    let tokens = Array.from(piece);
-    while (tokens.length >= 2) {
-      let bestI = -1;
-      let bestR = Infinity;
-      for (let i = 0; i < tokens.length - 1; i++) {
-        const r = this.ranks.get(tokens[i] + '\u0000' + tokens[i + 1]);
-        if (r !== undefined && r < bestR) { bestR = r; bestI = i; }
-      }
-      if (bestI < 0) break;
-      tokens.splice(bestI, 2, tokens[bestI] + tokens[bestI + 1]);
-    }
-    const ids = [];
-    for (const t of tokens) {
-      const id = this.stoi.get(t);
-      if (id !== undefined) {
-        ids.push(id);
-      } else {
-        for (const ch of t) {
-          const j = this.stoi.get(ch);
-          if (j !== undefined) ids.push(j);
-        }
-      }
-    }
-    if (this.cache.size < 100000) this.cache.set(piece, ids);
-    return ids;
-  }
-  encode(text) {
-    const pieces = text.match(SPLIT_RE) || [];
-    const ids = [];
-    for (const p of pieces) {
-      const enc = this._encodePiece(p);
-      for (const id of enc) ids.push(id);
-    }
-    return ids;
-  }
-  decode(ids) {
-    let out = '';
-    for (const id of ids) out += (this.itos[id] !== undefined ? this.itos[id] : '\ufffd');
-    return out;
-  }
-}
-
-/* ----------------------------- ONNX engine ---------------------------- */
-function makePastTensor() {
-  return new ort.Tensor('float32', new Float32Array(0), [LAYERS, 1, HEADS, 0, HEAD_DIM]);
-}
-
-class MinioEngine {
-  constructor(session) {
-    this.session = session;
-    this.pastK = makePastTensor();
-    this.pastV = makePastTensor();
-    this.pos = 0;
-    this.logits = null;
-  }
-  reset() {
-    this.pastK = makePastTensor();
-    this.pastV = makePastTensor();
-    this.pos = 0;
-    this.logits = null;
-  }
-  async feed(tokenId) {
-    if (this.pos >= 512) throw new Error('Контекст переполнен (512 токенов)');
-    const feeds = {
-      input_ids: new ort.Tensor('int64', BigInt64Array.from([BigInt(tokenId)]), [1, 1]),
-      pos_ids: new ort.Tensor('int64', BigInt64Array.from([BigInt(this.pos)]), [1]),
-      past_k: this.pastK,
-      past_v: this.pastV,
-    };
-    const out = await this.session.run(feeds);
-    this.logits = out.logits.data;
-    this.pastK = out.present_k;
-    this.pastV = out.present_v;
-    this.pos += 1;
-  }
-}
-
-function sampleNext(logits, temperature, topK) {
-  const n = logits.length;
-  const vals = new Float32Array(n);
-  for (let i = 0; i < n; i++) vals[i] = logits[i];
-  const k = Math.max(1, Math.min(topK || n, n));
-  const order = new Uint16Array(n);
-  for (let i = 0; i < n; i++) order[i] = i;
-  order.sort((a, b) => vals[b] - vals[a]);
-  const cutoff = vals[order[k - 1]];
-  const invT = 1 / Math.max(temperature, 1e-4);
-  let max = -Infinity;
-  for (let i = 0; i < n; i++) {
-    if (vals[i] >= cutoff) {
-      vals[i] = vals[i] * invT;
-      if (vals[i] > max) max = vals[i];
-    } else {
-      vals[i] = -Infinity;
-    }
-  }
-  let sum = 0;
-  for (let i = 0; i < n; i++) {
-    if (vals[i] > -Infinity) {
-      const p = Math.exp(vals[i] - max);
-      vals[i] = p;
-      sum += p;
-    }
-  }
-  let r = Math.random() * sum;
-  for (let i = 0; i < n; i++) {
-    r -= vals[i];
-    if (r <= 0) return i;
-  }
-  return order[0];
-}
-
-/* ------------------- архив долгой памяти 200K (RAG) ------------------- */
-function estimateTokens(text) {
-  return Math.max(1, Math.ceil(String(text || '').length / 3.3));
-}
-function pairCost(p) {
-  return estimateTokens(p.q) + estimateTokens(p.a);
-}
-function trimArchive(pairs) {
-  const kept = [];
-  let total = 0;
-  for (let i = pairs.length - 1; i >= 0; i--) {
-    const cost = pairCost(pairs[i]);
-    if (total + cost > ARCHIVE_MAX_TOKENS) break;
-    kept.push(pairs[i]);
-    total += cost;
-  }
-  kept.reverse();
-  return kept;
-}
-function archiveStats() {
-  let tokens = 0;
-  for (const p of state.archive) tokens += pairCost(p);
-  return {
-    tokens,
-    pairs: state.archive.length,
-    usedPct: Math.min(100, (100 * tokens) / ARCHIVE_MAX_TOKENS),
+  const SVG = {
+    chat: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H5l-2 2V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>',
+    pencil: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l11-11-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
+    copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"/></svg>',
+    regen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>',
+    send: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
   };
-}
-function archiveFromMessages(msgs) {
-  const pairs = [];
-  for (let i = 0; i < msgs.length - 1; i++) {
-    const u = msgs[i];
-    const a = msgs[i + 1];
-    if (u.role !== 'user' || a.role !== 'assistant' || !u.text || !a.text) continue;
-    if (isArchiveQuestion(u.text)) continue;
-    pairs.push({ q: u.text, a: a.text, t: a.time || u.time || Date.now() });
-    i++;
+
+  const els = {
+    app: $('app'), sidebar: $('sidebar'), sidebarBackdrop: $('sidebarBackdrop'),
+    menuBtn: $('menuBtn'), sidebarClose: $('sidebarClose'), brandHome: $('brandHome'),
+    clearBtn: $('clearBtn'), chatList: $('chatList'),
+    contextBtn: $('contextBtn'), contextCardTitle: $('contextCardTitle'), sidebarContext: $('sidebarContext'),
+    settingsBtn: $('settingsBtn'), connectBtn: $('connectBtn'), themeBtn: $('themeBtn'), themeLabel: $('themeLabel'),
+    profileName: $('profileName'), versionSide: $('versionSide'),
+    modelBadge: $('modelBadge'), modelBadgeText: $('modelBadgeText'), contextChip: $('contextChip'),
+    serverBtn: $('serverBtn'), settingsBtnTop: $('settingsBtnTop'),
+    chatScroll: $('chatScroll'), welcome: $('welcome'), welcomeTitle: $('welcomeTitle'), welcomeSub: $('welcomeSub'),
+    suggestions: $('suggestions'), welcomeNote: $('welcomeNote'),
+    loadPanel: $('loadPanel'), loadLabel: $('loadLabel'), loadPct: $('loadPct'), progress: $('progress'),
+    progressBar: $('progressBar'), loadNote: $('loadNote'), retryBtn: $('retryBtn'),
+    messages: $('messages'), composer: $('composer'), input: $('input'), sendBtn: $('sendBtn'),
+    composerChip: $('composerChip'), composerHint: $('composerHint'),
+    settingsModal: $('settingsModal'), settingsSub: $('settingsSub'), infoModel: $('infoModel'),
+    infoDevice: $('infoDevice'), infoContext: $('infoContext'), infoVersion: $('infoVersion'),
+    contextCardHead: $('contextCardHead'), contextCounter: $('contextCounter'), contextBar: $('contextBar'),
+    contextNote: $('contextNote'), contextStatsChat: $('contextStatsChat'), contextStatsFree: $('contextStatsFree'),
+    connectionCard: $('connectionCard'), connectionStatus: $('connectionStatus'), serverUrl: $('serverUrl'),
+    connectServerBtn: $('connectServerBtn'), disconnectServerBtn: $('disconnectServerBtn'),
+    settingsForm: $('settingsForm'), setTemp: $('setTemp'), setTopP: $('setTopP'), setTokens: $('setTokens'),
+    setSystem: $('setSystem'), checkUpdateBtn: $('checkUpdateBtn'), settingsSaveBtn: $('settingsSaveBtn'),
+    updateBar: $('updateBar'), updateText: $('updateText'), updateReloadBtn: $('updateReloadBtn'), updateCloseBtn: $('updateCloseBtn'),
+    imageBtn: $('imageBtn'), imageModal: $('imageModal'), imageSub: $('imageSub'), imagePrompt: $('imagePrompt'),
+    imageChips: $('imageChips'), imageSize: $('imageSize'), imageSteps: $('imageSteps'), imageSeed: $('imageSeed'),
+    imageProgress: $('imageProgress'), imageStage: $('imageStage'), imagePercent: $('imagePercent'),
+    imageBar: $('imageBar'), imageBarWrap: $('imageBarWrap'), imageNote: $('imageNote'), imageCancelBtn: $('imageCancelBtn'),
+    imageError: $('imageError'), imageResult: $('imageResult'), imageOut: $('imageOut'), imageMeta: $('imageMeta'),
+    imageDownload: $('imageDownload'), imageAgainBtn: $('imageAgainBtn'), imageGenBtn: $('imageGenBtn'),
+    toast: $('toast'),
+  };
+
+  const DEFAULT_SYSTEM_PROMPT = 'Ты — Minio AI, дружелюбный и честный помощник. Отвечай на языке пользователя, понятно и по делу. Если не уверен в факте — честно скажи об этом, не выдумывай. Оформляй ответ аккуратно: markdown, списки, короткие абзацы и блоки кода, где уместно.';
+  const CLOUD_URL = 'https://text.pollinations.ai/openai';
+  const CLOUD_MODEL = 'openai-fast';
+  const CLOUD_MAX_CHARS = 16000;
+  const KV = {
+    theme: 'minio.theme', sidebar: 'minio.sidebarCollapsed', site: 'minio.site.v2',
+    siteSettings: 'minio.site.settings', serverUrl: 'minio.server.url', serverSid: 'minio.server.session',
+  };
+
+  const state = {
+    driver: IS_SITE ? 'cloud' : 'server', // 'server' | 'cloud'
+    serverBase: '', serverSid: '',
+    chats: [], activeId: null, messages: [],
+    settings: { temperature: 0.7, top_p: 0.9, max_tokens: 1024, system_prompt: '' },
+    status: null, ready: false,
+    busy: false, controller: null, stream: null, stopTimer: null,
+    pollTimer: null, retryBusy: false, deleting: null,
+    contextTokens: 0, cloudChars: 0,
+    expandedUsers: new Set(),
+    imageJob: null, imageLast: null, imagePoll: null, imageStarting: false, imageStatus: null,
+  };
+  const expandedUsers = state.expandedUsers;
+
+  /* ------------------------------ helpers ------------------------------ */
+  function escapeHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
-  return trimArchive(pairs);
-}
-function persistArchive() {
-  let arr = state.archive;
-  for (let attempt = 0; attempt < 5; attempt++) {
+  function plural(n, one, few, many) {
+    const a = Math.abs(n) % 100, b = a % 10;
+    if (a > 10 && a < 20) return many;
+    if (b > 1 && b < 5) return few;
+    if (b === 1) return one;
+    return many;
+  }
+  function fmtNum(n) { return Math.round(Number(n) || 0).toLocaleString('ru-RU'); }
+  function formatK(n) {
+    n = Number(n) || 0;
+    if (n >= 1000000) return (n / 1000000).toFixed(1).replace('.', ',') + 'M';
+    if (n >= 100000) return Math.floor(n / 10000) * 10 + 'K';
+    if (n >= 1000) return Math.round(n / 1000) + 'K';
+    return String(n);
+  }
+  function timeLabel(ts) {
+    if (!ts) return '';
+    const d = new Date(ts * 1000);
+    return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  }
+  function tsOf(c) {
+    if (!c) return 0;
+    if (c.updated_ts) return Number(c.updated_ts) || 0;
+    if (c.updated) { const t = Date.parse(c.updated); if (!Number.isNaN(t)) return t / 1000; }
+    return 0;
+  }
+  function chatTimeLabel(ts) {
+    if (!ts) return '';
+    const d = new Date(ts * 1000), now = new Date();
+    if (d.toDateString() === now.toDateString()) return timeLabel(ts);
+    const dd = String(d.getDate()).padStart(2, '0'), mm = String(d.getMonth() + 1).padStart(2, '0');
+    return d.getFullYear() === now.getFullYear() ? dd + '.' + mm : dd + '.' + mm + '.' + d.getFullYear();
+  }
+  function dayGroup(ts) {
+    if (!ts) return 'Раньше';
+    const d = new Date(ts * 1000), now = new Date();
+    const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const day = 86400000;
+    if (d.getTime() >= startToday) return 'Сегодня';
+    if (d.getTime() >= startToday - day) return 'Вчера';
+    if (d.getTime() >= startToday - 6 * day) return '7 дней';
+    return 'Раньше';
+  }
+  function truncateTitle(text) {
+    const t = String(text || '').replace(/\s+/g, ' ').trim();
+    return t.length > 64 ? t.slice(0, 64) + '…' : (t || 'Новый чат');
+  }
+  function isMobile() { return window.matchMedia('(max-width: 1023px)').matches; }
+  function nearBottom() {
+    const el = els.chatScroll;
+    return el.scrollHeight - el.scrollTop - el.clientHeight < 160;
+  }
+  function scrollToBottom(smooth) {
+    const el = els.chatScroll;
+    requestAnimationFrame(() => {
+      try { el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' }); }
+      catch (e) { el.scrollTop = el.scrollHeight; }
+    });
+  }
+  function focusInput() { try { els.input.focus({ preventScroll: true }); } catch (e) { try { els.input.focus(); } catch (e2) {} } }
+
+  let toastTimer = null, toastHideTimer = null;
+  function toast(msg, isError) {
+    els.toast.textContent = msg;
+    els.toast.classList.toggle('error', !!isError);
+    els.toast.hidden = false;
+    requestAnimationFrame(() => els.toast.classList.add('show'));
+    clearTimeout(toastTimer); clearTimeout(toastHideTimer);
+    toastTimer = setTimeout(() => {
+      els.toast.classList.remove('show');
+      toastHideTimer = setTimeout(() => { els.toast.hidden = true; }, 230);
+    }, isError ? 5200 : 3400);
+  }
+
+  /* ------------------------------ markdown ----------------------------- */
+  function inlineMd(text) {
+    const codes = [];
+    let s = text.replace(/`([^`\n]+)`/g, (m, code) => {
+      codes.push(code);
+      return '\u0001C' + (codes.length - 1) + '\u0001';
+    });
+    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/__([^_]+)__/g, '<strong>$1</strong>');
+    s = s.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>');
+    s = s.replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>');
+    s = s.replace(/~~([^~\n]+)~~/g, '<s>$1</s>');
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (m, label, url) =>
+      '<a class="md-link" href="' + url + '" target="_blank" rel="noopener noreferrer">' + label + '</a>');
+    s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)]+[^\s<).,!?:;])/g, (m, pre, url) =>
+      pre + '<a class="md-link" href="' + url + '" target="_blank" rel="noopener noreferrer">' + url + '</a>');
+    s = s.replace(/\u0001C(\d+)\u0001/g, (m, i) => '<code>' + codes[Number(i)] + '</code>');
+    return s;
+  }
+
+  function renderMarkdown(src) {
+    const blocks = [];
+    let text = escapeHtml(String(src || '').replace(/\r\n/g, '\n'));
+    const fenceCount = (text.match(/```/g) || []).length;
+    if (fenceCount % 2 === 1) text += '\n```';
+    text = text.replace(/```([^\n`]*)\n?([\s\S]*?)```/g, (m, info, code) => {
+      code = code.replace(/\n$/, '');
+      const lang = String(info || '').trim().split(/\s+/)[0].slice(0, 24);
+      blocks.push('<div class="code-block"><div class="code-head">' + escapeHtml(lang || 'код') +
+        '</div><pre><code>' + code + '</code></pre></div>');
+      return '\n\n\u0002B' + (blocks.length - 1) + '\u0002\n\n';
+    });
+    const lines = text.split('\n');
+    const out = [];
+    let para = [], list = null, quote = [];
+    const flushPara = () => { if (para.length) { out.push('<p>' + para.map(inlineMd).join('<br>') + '</p>'); para = []; } };
+    const flushList = () => { if (list) { out.push('</' + list + '>'); list = null; } };
+    const flushQuote = () => { if (quote.length) { out.push('<blockquote>' + quote.map(inlineMd).join('<br>') + '</blockquote>'); quote = []; } };
+    const flushAll = () => { flushPara(); flushList(); flushQuote(); };
+    for (const rawLine of lines) {
+      const line = rawLine, trimmed = line.trim();
+      const bm = trimmed.match(/^\u0002B(\d+)\u0002$/);
+      if (bm) { flushAll(); out.push(blocks[Number(bm[1])]); continue; }
+      if (!trimmed) { flushAll(); continue; }
+      const h = trimmed.match(/^(#{1,4})\s+(.+)$/);
+      if (h) { flushAll(); const lvl = h[1].length; out.push('<h' + lvl + '>' + inlineMd(h[2]) + '</h' + lvl + '>'); continue; }
+      if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) { flushAll(); out.push('<hr>'); continue; }
+      const q = trimmed.match(/^&gt;\s?(.*)$/);
+      if (q) { flushPara(); flushList(); quote.push(q[1]); continue; }
+      const ul = trimmed.match(/^[-*•]\s+(.+)$/);
+      if (ul) {
+        flushPara(); flushQuote();
+        if (list !== 'ul') { flushList(); list = 'ul'; out.push('<ul>'); }
+        out.push('<li>' + inlineMd(ul[1]) + '</li>'); continue;
+      }
+      const ol = trimmed.match(/^\d+[.)]\s+(.+)$/);
+      if (ol) {
+        flushPara(); flushQuote();
+        if (list !== 'ol') { flushList(); list = 'ol'; out.push('<ol>'); }
+        out.push('<li>' + inlineMd(ol[1]) + '</li>'); continue;
+      }
+      flushList(); flushQuote();
+      para.push(line);
+    }
+    flushAll();
+    return out.join('');
+  }
+
+  async function copyText(text) {
     try {
-      localStorage.setItem(LS.archive, JSON.stringify(arr));
-      state.archive = arr;
-      return;
-    } catch (e) {
-      if (arr.length < 2) return;
-      arr = arr.slice(Math.ceil(arr.length / 5));
-    }
-  }
-}
-function persistSettings() {
-  try {
-    localStorage.setItem(LS.settings, JSON.stringify({ archiveEnabled: state.archiveEnabled }));
-  } catch (e) { /* не критично */ }
-}
-function normTerms(text) {
-  const low = String(text || '').toLowerCase().replace(/ё/g, 'е');
-  const out = new Set();
-  for (const w of low.match(/[a-zа-я0-9]+/g) || []) {
-    if (w.length < 3 || ARCHIVE_STOP.has(w)) continue;
-    out.add(w.length > 5 ? w.slice(0, 5) : w);
-  }
-  return out;
-}
-function retrieveArchive(query, k = 2) {
-  if (!state.archiveEnabled) return [];
-  const qterms = normTerms(query);
-  if (!qterms.size || !state.archive.length) return [];
-  const qlow = String(query || '').toLowerCase().trim();
-  const scored = [];
-  state.archive.forEach((p, idx) => {
-    const qs = normTerms(p.q);
-    const as = normTerms(p.a);
-    let score = 0;
-    for (const t of qterms) {
-      if (qs.has(t)) score += 3;
-      if (as.has(t)) score += 1;
-    }
-    if (score <= 0) return;
-    if (qlow.length >= 5 && (p.q.toLowerCase().includes(qlow) || p.a.toLowerCase().includes(qlow))) score += 4;
-    score += (idx / Math.max(1, state.archive.length)) * 0.2;
-    scored.push([score, idx, p]);
-  });
-  scored.sort((x, y) => (y[0] - x[0]) || (y[1] - x[1]));
-  return scored.slice(0, k).map((x) => x[2]);
-}
-function isArchiveQuestion(text) {
-  const low = String(text || '').toLowerCase().replace(/ё/g, 'е');
-  return /(?:что|о чем|о чём)\s+(?:я|мы)\s+(?:говорил|писа|спрашивал|обсуждал|рассказывал|упоминал)|найди в (?:архиве|истории|памяти)|поиск по (?:архиву|истории|памяти)|что было в (?:архиве|истории|памяти)/.test(low);
-}
-function clipText(s, max) {
-  const clean = String(s || '').replace(/\s+/g, ' ').trim();
-  return clean.length > max ? clean.slice(0, max).trimEnd() + '…' : clean;
-}
-function formatArchiveAnswer(hits) {
-  const lines = ['Нашёл в архиве памяти (до 200 000 токенов):'];
-  hits.forEach((h, i) => {
-    lines.push((i + 1) + '. Ты: «' + clipText(h.q, 140) + '»\n   Минио: «' + clipText(h.a, 260) + '»');
-  });
-  return lines.join('\n');
-}
-function buildArchivePrefix(hits, tok) {
-  if (!hits.length) return [];
-  let text = '';
-  for (const h of hits.slice().reverse()) {
-    text += '> ' + clipText(h.q, 140) + '\n< ' + clipText(h.a, 220) + '\n';
-  }
-  let ids = tok.encode(text);
-  if (ids.length > ARCHIVE_PROMPT_TOKENS) ids = ids.slice(-ARCHIVE_PROMPT_TOKENS);
-  return ids;
-}
-function addArchivePair(q, a) {
-  if (!q || !a) return;
-  state.archive.push({ q: String(q).slice(0, 900), a: String(a).slice(0, 1600), t: Date.now() });
-  if (state.archive.length > 1200) state.archive = trimArchive(state.archive);
-  persistArchive();
-  updateArchiveUI();
-}
-
-/* ----------------------------- storage ------------------------------- */
-function loadState() {
-  try {
-    const msgs = JSON.parse(localStorage.getItem(LS.messages) || '[]');
-    if (Array.isArray(msgs)) {
-      state.messages = msgs.filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string' && !m.pending);
-    }
-  } catch (e) { state.messages = []; }
-  try {
-    const hist = JSON.parse(localStorage.getItem(LS.history) || '[]');
-    if (Array.isArray(hist) && hist.every((x) => Number.isInteger(x) && x >= 0 && x < 4096)) {
-      state.history = hist.length > MAX_CTX ? hist.slice(-MAX_CTX) : hist;
-    }
-  } catch (e) { state.history = []; }
-  try {
-    const raw = localStorage.getItem(LS.archive);
-    const arr = raw === null ? null : JSON.parse(raw);
-    if (Array.isArray(arr)) {
-      state.archive = trimArchive(arr.filter((p) => p && typeof p.q === 'string' && typeof p.a === 'string' && p.q && p.a));
-    } else {
-      // Обновление со старой версии: собираем архив из уже сохранённых сообщений.
-      state.archive = archiveFromMessages(state.messages);
-    }
-  } catch (e) { state.archive = archiveFromMessages(state.messages); }
-  try {
-    const s = JSON.parse(localStorage.getItem(LS.settings) || '{}');
-    if (s && typeof s.archiveEnabled === 'boolean') state.archiveEnabled = s.archiveEnabled;
-  } catch (e) { /* по умолчанию архив включён */ }
-}
-
-function persist() {
-  try {
-    localStorage.setItem(LS.messages, JSON.stringify(state.messages.slice(-200).map((m) => ({ role: m.role, text: m.text, time: m.time }))));
-    localStorage.setItem(LS.history, JSON.stringify(state.history.slice(-512)));
-  } catch (e) { /* хранилище переполнено или недоступно — не критично */ }
-}
-
-function formatK(n) {
-  n = Number(n) || 0;
-  if (n >= 1000000) return (n / 1000000).toFixed(1).replace('.', ',') + 'M';
-  if (n >= 10000) return Math.round(n / 1000) + 'K';
-  if (n >= 1000) return (n / 1000).toFixed(1).replace('.', ',').replace(',0', '') + 'K';
-  return String(n);
-}
-
-function updateArchiveUI() {
-  const st = archiveStats();
-  if (els.archiveBadge) {
-    els.archiveBadge.textContent = 'Архив ' + formatK(st.tokens) + ' / 200K';
-    els.archiveBadge.title = 'Долгая память: ≈' + st.tokens.toLocaleString('ru-RU') + ' из 200 000 токенов, фрагментов: ' +
-      st.pairs + '. Архив ищет нужные старые реплики и добавляет их в контекст.';
-  }
-  if (els.archiveCounter) els.archiveCounter.textContent = st.tokens.toLocaleString('ru-RU') + ' / 200 000 токенов';
-  if (els.archiveBar) els.archiveBar.style.width = Math.max(st.tokens ? 1.5 : 0, st.usedPct).toFixed(1) + '%';
-  if (els.archivePairs) els.archivePairs.textContent = st.pairs.toLocaleString('ru-RU');
-  if (els.archivePct) els.archivePct.textContent = (st.usedPct < 0.1 && st.tokens ? '<0,1' : st.usedPct.toFixed(1).replace('.', ',')) + '%';
-}
-
-/* ----------------------------- UI helpers ----------------------------- */
-let toastTimer = null;
-function showToast(msg, isError) {
-  els.toast.textContent = msg;
-  els.toast.classList.toggle('error', !!isError);
-  els.toast.hidden = false;
-  requestAnimationFrame(() => els.toast.classList.add('show'));
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    els.toast.classList.remove('show');
-    setTimeout(() => { els.toast.hidden = true; }, 220);
-  }, isError ? 4800 : 2600);
-}
-
-function setBadge(kind, text) {
-  els.badge.classList.remove('ready', 'error', 'busy');
-  if (kind) els.badge.classList.add(kind);
-  els.badgeText.textContent = text;
-}
-
-function applyTheme(theme) {
-  document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
-  try { localStorage.setItem(LS.theme, document.documentElement.dataset.theme); } catch (e) {}
-  els.themeBtn.title = document.documentElement.dataset.theme === 'light' ? 'Тёмная тема' : 'Светлая тема';
-}
-
-function escapeHtml(s) {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-function formatText(s) {
-  let html = escapeHtml(s);
-  html = html.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
-  html = html.replace(/`([^`\n]+)`/g, '<code>$1</code>');
-  return html;
-}
-function formatTime(ts) {
-  try {
-    return new Date(ts || Date.now()).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-  } catch (e) { return ''; }
-}
-
-function autoGrow() {
-  els.input.style.height = 'auto';
-  els.input.style.height = Math.min(els.input.scrollHeight || 24, 180) + 'px';
-}
-
-function updateSendState() {
-  const hasText = els.input.value.trim().length > 0;
-  els.input.disabled = !state.ready;
-  if (state.busy) {
-    els.sendBtn.disabled = false;
-    els.sendBtn.classList.add('stop');
-    els.sendBtn.title = 'Остановить генерацию';
-    els.sendBtn.innerHTML = STOP_SVG;
-  } else {
-    els.sendBtn.disabled = !state.ready || !hasText;
-    els.sendBtn.classList.remove('stop');
-    els.sendBtn.title = 'Отправить';
-    els.sendBtn.innerHTML = ARROW_SVG;
-  }
-}
-
-function focusInput() {
-  if (state.ready && window.matchMedia('(min-width: 641px)').matches) {
-    try { els.input.focus({ preventScroll: true }); } catch (e) {}
-  }
-}
-
-function scrollBottom(smooth) {
-  const el = els.chatScroll;
-  if (smooth) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
-  else el.scrollTop = el.scrollHeight;
-}
-
-/* ----------------------------- message UI ----------------------------- */
-function messageNode(m, idx) {
-  const row = document.createElement('div');
-  row.className = 'msg ' + m.role;
-  row.dataset.index = String(idx);
-
-  const avatar = document.createElement('div');
-  avatar.className = 'avatar' + (m.role === 'assistant' ? ' assistant-avatar' : '');
-  avatar.innerHTML = m.role === 'assistant' ? ASSISTANT_AVATAR_HTML : USER_SVG;
-
-  const body = document.createElement('div');
-  body.className = 'msg-body';
-
-  const meta = document.createElement('div');
-  meta.className = 'msg-meta';
-  const name = document.createElement('span');
-  name.textContent = m.role === 'assistant' ? 'Минио' : 'Ты';
-  const time = document.createElement('span');
-  time.textContent = formatTime(m.time);
-  meta.append(name, time);
-
-  const bubble = document.createElement('div');
-  bubble.className = 'bubble' + (m.pending ? ' pending' : '');
-  const textEl = document.createElement('span');
-  textEl.className = 'msg-text';
-  if (m.pending) {
-    if (m.text) {
-      textEl.textContent = m.text;
-    } else {
-      const dots = document.createElement('span');
-      dots.className = 'typing-dots';
-      dots.innerHTML = '<i></i><i></i><i></i>';
-      textEl.appendChild(dots);
-    }
-  } else {
-    textEl.innerHTML = formatText(m.text);
-  }
-  bubble.appendChild(textEl);
-  body.append(meta, bubble);
-
-  if (m.role === 'assistant' && !m.pending && m.text) {
-    const actions = document.createElement('div');
-    actions.className = 'msg-actions';
-    const copy = document.createElement('button');
-    copy.type = 'button';
-    copy.className = 'copy-btn';
-    copy.dataset.copy = String(idx);
-    copy.textContent = 'Копировать';
-    actions.appendChild(copy);
-    body.appendChild(actions);
-  }
-
-  row.append(avatar, body);
-  return row;
-}
-
-function renderMessages() {
-  const frag = document.createDocumentFragment();
-  state.messages.forEach((m, i) => frag.appendChild(messageNode(m, i)));
-  els.messages.replaceChildren(frag);
-  els.welcome.hidden = state.messages.length > 0;
-  updateSendState();
-}
-
-function updateLiveBubble(index, msg) {
-  const row = els.messages.querySelector('.msg[data-index="' + index + '"]');
-  if (!row) return;
-  const textEl = row.querySelector('.msg-text');
-  if (!textEl) return;
-  textEl.textContent = msg.text;
-  scrollBottom(false);
-}
-
-async function copyText(text) {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch (e) {
+      if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); return true; }
+    } catch (e) { /* fallback */ }
     try {
       const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
       const ok = document.execCommand('copy');
-      ta.remove();
+      document.body.removeChild(ta);
       return ok;
-    } catch (e2) { return false; }
-  }
-}
-
-/* ----------------------------- loading ------------------------------- */
-function updateDownloadUI(received, total) {
-  const mb = (received / 1048576).toFixed(1);
-  if (total > 0) {
-    const pct = Math.max(0, Math.min(100, (received / total) * 100));
-    els.loadLabel.textContent = 'Скачиваю модель 88M: ' + mb + ' из ' + (total / 1048576).toFixed(1) + ' МБ';
-    els.loadPct.textContent = Math.round(pct) + '%';
-    els.progressBar.style.width = pct.toFixed(1) + '%';
-    els.progress.classList.remove('indeterminate');
-  } else {
-    els.loadLabel.textContent = 'Скачиваю модель 88M: ' + mb + ' МБ';
-    els.loadPct.textContent = '';
-    els.progress.classList.add('indeterminate');
-  }
-}
-
-async function fetchModelWithProgress(url, onProgress) {
-  const resp = await fetch(url, { cache: 'force-cache' });
-  if (!resp.ok) throw new Error('Не удалось скачать модель (HTTP ' + resp.status + ')');
-  const total = Number(resp.headers.get('content-length')) || 0;
-  if (!resp.body) {
-    const buf = await resp.arrayBuffer();
-    onProgress(buf.byteLength, total || buf.byteLength);
-    return buf;
-  }
-  const reader = resp.body.getReader();
-  const chunks = [];
-  let received = 0;
-  let lastUpdate = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    received += value.byteLength;
-    const now = performance.now();
-    if (now - lastUpdate > 80 || (total && received >= total)) {
-      lastUpdate = now;
-      onProgress(received, total);
-    }
-  }
-  const out = new Uint8Array(received);
-  let offset = 0;
-  for (const c of chunks) { out.set(c, offset); offset += c.byteLength; }
-  onProgress(received, total || received);
-  return out.buffer;
-}
-
-async function boot() {
-  state.ready = false;
-  state.cacheValid = false;
-  els.loadPanel.classList.remove('done', 'error');
-  els.retryBtn.hidden = true;
-  els.progressBar.style.width = '0%';
-  els.progress.classList.add('indeterminate');
-  els.loadLabel.textContent = 'Загрузка модели…';
-  els.loadPct.textContent = '';
-  els.loadNote.textContent = 'Первый запуск скачивает ~97 МБ (модель 88M в int8). Дальше браузер берёт её из кеша.';
-  setBadge('busy', 'Загрузка…');
-  updateSendState();
-
-  try {
-    if (!('WebAssembly' in window)) throw new Error('Браузер не поддерживает WebAssembly');
-    const vocabPromise = fetch(VOCAB_URL).then((r) => {
-      if (!r.ok) throw new Error('Не удалось загрузить словарь (HTTP ' + r.status + ')');
-      return r.json();
-    });
-    const modelPromise = fetchModelWithProgress(MODEL_URL, updateDownloadUI);
-    const [vocabObj, modelBuf] = await Promise.all([vocabPromise, modelPromise]);
-
-    els.progress.classList.remove('indeterminate');
-    els.progressBar.style.width = '100%';
-    els.loadLabel.textContent = 'Запускаю модель в браузере…';
-    els.loadPct.textContent = '100%';
-
-    // Даём браузеру перерисовать прогресс перед компиляцией WASM.
-    await new Promise((r) => setTimeout(r, 30));
-    const session = await ort.InferenceSession.create(modelBuf, {
-      executionProviders: ['wasm'],
-      graphOptimizationLevel: 'all',
-    });
-    state.tok = new BPETokenizer(vocabObj);
-    state.engine = new MinioEngine(session);
-    state.ready = true;
-    state.cacheValid = false;
-
-    els.loadPanel.classList.add('done');
-    setBadge('ready', 'Minio 88M · готов');
-    renderMessages();
-    updateSendState();
-    focusInput();
-  } catch (err) {
-    console.error('[Minio AI]', err);
-    state.ready = false;
-    setBadge('error', 'Ошибка загрузки');
-    els.loadPanel.classList.add('error');
-    els.progress.classList.remove('indeterminate');
-    els.progressBar.style.width = '0%';
-    els.loadLabel.textContent = 'Не удалось загрузить модель';
-    els.loadPct.textContent = '';
-    els.loadNote.textContent = (err && err.message ? err.message : String(err)) + '. Проверь интернет и нажми «Попробовать снова».';
-    els.retryBtn.hidden = false;
-    updateSendState();
-  }
-}
-
-/* ----------------------------- generation ----------------------------- */
-async function prepareCacheAndFeed(promptIds) {
-  const engine = state.engine;
-  let budget = MAX_CTX - promptIds.length - 1;
-  if (budget <= 0) {
-    budget = 0;
-    promptIds = promptIds.slice(-(MAX_CTX - 1));
-  }
-  let hist = state.history;
-  const tooLong = hist.length + promptIds.length > MAX_CTX;
-  const needsRebuild = !state.cacheValid || state.cacheLen !== state.history.length || tooLong;
-  if (needsRebuild) {
-    if (hist.length > budget) hist = budget > 0 ? hist.slice(-Math.min(budget, TRIM_TO)) : [];
-    else if (tooLong && hist.length > budget) hist = hist.slice(-budget);
-    // если истории слишком много — оставляем последние TRIM_TO токенов
-    if (hist.length > TRIM_TO && tooLong) hist = hist.slice(-Math.min(TRIM_TO, budget));
-    state.history = hist;
-    engine.reset();
-    for (const id of hist) await engine.feed(id);
-    state.cacheValid = true;
-    state.cacheLen = hist.length;
-  }
-  for (const id of promptIds) {
-    await engine.feed(id);
-    state.history.push(id);
-  }
-  state.cacheLen = state.history.length;
-}
-
-async function sendMessage(rawText) {
-  if (!state.ready || state.busy) return;
-  let text = (rawText || '').trim();
-  if (!text) return;
-  if (text.length > MAX_INPUT_CHARS) text = text.slice(0, MAX_INPUT_CHARS);
-  if (!state.tok || !state.engine) return;
-
-  state.busy = true;
-  state.stopRequested = false;
-  const now = Date.now();
-  const userMsg = { role: 'user', text, time: now };
-  const asstMsg = { role: 'assistant', text: '', time: now, pending: true };
-  state.messages.push(userMsg, asstMsg);
-  const asstIndex = state.messages.length - 1;
-
-  els.input.value = '';
-  autoGrow();
-  renderMessages();
-  updateSendState();
-  scrollBottom(true);
-
-  /* «Что я говорил про …?» — прямой ответ из архива 200K, без генерации. */
-  if (isArchiveQuestion(text)) {
-    const hits = retrieveArchive(text, 3);
-    const reply = hits.length
-      ? formatArchiveAnswer(hits)
-      : 'В архиве памяти (до 200 000 токенов) пока нет подходящих фрагментов. Архив пополняется по мере общения — просто расскажи или спроси, и я запомню.';
-    asstMsg.text = reply;
-    asstMsg.time = Date.now();
-    delete asstMsg.pending;
-    state.busy = false;
-    persist();
-    renderMessages();
-    scrollBottom(false);
-    updateSendState();
-    focusInput();
-    showToast(hits.length ? 'Ответ из архива памяти' : 'В архиве пока пусто');
-    return;
+    } catch (e) { return false; }
   }
 
-  try {
-    const tok = state.tok;
-    const engine = state.engine;
-    const nlId = tok.nlId;
-    const hits = retrieveArchive(text, 2);
-    const archiveIds = buildArchivePrefix(hits, tok);
-    const promptIds = archiveIds.concat(tok.encode('> ' + text + '\n<'));
-    await prepareCacheAndFeed(promptIds);
-    if (state.stopRequested) throw new Error('__stopped__');
+  /* ------------------------------ theme / sidebar ---------------------- */
+  function applyTheme(theme) {
+    const t = theme === 'light' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = t;
+    try { localStorage.setItem(KV.theme, t); } catch (e) {}
+    els.themeLabel.textContent = t === 'dark' ? 'Светлая тема' : 'Тёмная тема';
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', t === 'dark' ? '#161513' : '#fbf8ef');
+  }
+  function toggleTheme() { applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); }
 
-    let replyText = '';
-    const maxNew = Math.min(MAX_NEW_TOKENS, Math.max(0, 512 - state.history.length - 1));
-    for (let i = 0; i < maxNew; i++) {
-      if (state.stopRequested) break;
-      const next = sampleNext(engine.logits, GEN_TEMP, GEN_TOPK);
-      if (next === nlId) break;
-      const piece = tok.itos[next] !== undefined ? tok.itos[next] : '\ufffd';
-      replyText += piece;
-      asstMsg.text = replyText;
-      updateLiveBubble(asstIndex, asstMsg);
-      await engine.feed(next);
-      state.history.push(next);
-      state.cacheLen = state.history.length;
-      await new Promise((r) => setTimeout(r, 0));
-    }
-
-    // Завершаем реплику переводом строки в истории (как в chat.py).
-    if (engine.pos < 512) {
-      await engine.feed(nlId);
-      state.history.push(nlId);
-      state.cacheLen = state.history.length;
-    }
-    let finalText = replyText.trim();
-    if (!finalText) {
-      finalText = state.stopRequested
-        ? 'Генерация остановлена.'
-        : 'Я не знаю, что ответить. Спроси что-нибудь попроще.';
-    }
-    asstMsg.text = finalText;
-    asstMsg.time = Date.now();
-    delete asstMsg.pending;
-    if (!state.stopRequested) addArchivePair(text, finalText);
-  } catch (err) {
-    console.error('[Minio AI] generation error', err);
-    state.cacheValid = false;
-    asstMsg.time = Date.now();
-    delete asstMsg.pending;
-    if (err && err.message === '__stopped__') {
-      asstMsg.text = 'Генерация остановлена.';
+  function openMobileSidebar() { els.app.classList.add('sidebar-open'); }
+  function closeMobileSidebar() { els.app.classList.remove('sidebar-open'); }
+  function toggleSidebar() {
+    if (isMobile()) {
+      els.app.classList.toggle('sidebar-open');
     } else {
-      asstMsg.text = 'Ошибка: ' + (err && err.message ? err.message : String(err)) + '. Попробуй ещё раз.';
-      showToast('Не получилось сгенерировать ответ', true);
+      const collapsed = els.app.classList.toggle('sidebar-collapsed');
+      try { localStorage.setItem(KV.sidebar, collapsed ? '1' : '0'); } catch (e) {}
     }
-  } finally {
-    state.busy = false;
-    state.stopRequested = false;
-    persist();
-    renderMessages();
-    scrollBottom(false);
-    updateSendState();
-    focusInput();
   }
-}
 
-/* ------------------------ settings + PWA updates ----------------------- */
-function openSettings() {
-  updateArchiveUI();
-  els.settingArchive.checked = state.archiveEnabled;
-  els.settingsModal.hidden = false;
-}
-function closeSettings() {
-  els.settingsModal.hidden = true;
-}
-
-let swRegistration = null;
-let waitingWorker = null;
-let reloadingForUpdate = false;
-
-function showUpdateBar(worker, text) {
-  waitingWorker = worker || waitingWorker;
-  els.updateText.textContent = text || 'Доступно обновление сайта Minio AI. Чаты и архив сохранятся.';
-  els.updateBar.hidden = false;
-}
-
-function waitForInstalledWorker(reg, timeoutMs = 6000) {
-  return new Promise((resolve) => {
-    const started = performance.now();
-    const tick = () => {
-      if (reg.waiting) return resolve(reg.waiting);
-      const ins = reg.installing;
-      if (ins) {
-        ins.addEventListener('statechange', () => {
-          if (ins.state === 'installed' && reg.waiting) resolve(reg.waiting);
-          else if (ins.state === 'redundant') resolve(null);
-        }, { once: true });
+  /* ------------------------------ storage ------------------------------ */
+  function cloudDefault() { return { active: null, chats: {} }; }
+  function loadCloudStore() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(KV.site) || 'null');
+      if (raw && typeof raw === 'object' && raw.chats && typeof raw.chats === 'object') {
+        const chats = {};
+        for (const [id, c] of Object.entries(raw.chats)) {
+          if (!c || typeof c !== 'object') continue;
+          chats[id] = {
+            id, title: String(c.title || 'Новый чат'), created: c.created || '', updated: c.updated || '',
+            updated_ts: Number(c.updated_ts) || 0,
+            messages: Array.isArray(c.messages) ? c.messages.filter((m) => m && (m.role === 'user' || m.role === 'assistant')).map((m) => ({
+              role: m.role, text: String(m.text == null ? '' : m.text), time: Number(m.time) || 0,
+              ...(m.stopped ? { stopped: true } : {}),
+            })) : [],
+          };
+        }
+        const active = raw.active && chats[raw.active] ? raw.active : null;
+        return { active, chats };
       }
-      if (performance.now() - started > timeoutMs) return resolve(reg.waiting || null);
-      setTimeout(tick, 250);
+    } catch (e) { /* повреждённое хранилище — начинаем заново */ }
+    return cloudDefault();
+  }
+  function saveCloudStore(data) {
+    try { localStorage.setItem(KV.site, JSON.stringify(data)); } catch (e) { /* квота */ }
+  }
+  function loadCloudSettings() {
+    const def = { temperature: 0.7, top_p: 0.9, max_tokens: 1024, system_prompt: '' };
+    try {
+      const raw = JSON.parse(localStorage.getItem(KV.siteSettings) || 'null');
+      if (raw && typeof raw === 'object') {
+        const num = (k, lo, hi, d) => { const v = Number(raw[k]); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
+        return {
+          temperature: num('temperature', 0, 2, def.temperature), top_p: num('top_p', 0.1, 1, def.top_p),
+          max_tokens: Math.round(num('max_tokens', 32, 2048, def.max_tokens)),
+          system_prompt: String(raw.system_prompt || '').slice(0, 4000),
+        };
+      }
+    } catch (e) { /* ignore */ }
+    return def;
+  }
+  function saveCloudSettings(s) {
+    try { localStorage.setItem(KV.siteSettings, JSON.stringify(s)); } catch (e) { /* ignore */ }
+  }
+  function cloudChatsList(store) {
+    return Object.values(store.chats).map((c) => ({
+      id: c.id, title: c.title || 'Новый чат', updated_ts: Number(c.updated_ts) || 0,
+      updated: c.updated || '', count: (c.messages || []).length,
+    })).sort((a, b) => (b.updated_ts || 0) - (a.updated_ts || 0));
+  }
+  function cloudStatus() {
+    const ctx = 4096;
+    return {
+      ready: true, state: 'ready', model: 'Онлайн-демо', quant: CLOUD_MODEL, context: ctx, native_context: 4096,
+      max_output: 2048, default_max_tokens: 1024, device: 'Облако Pollinations (бесплатно)', backend: 'cloud',
+      engine: 'pollinations', external: true, mode: 'cloud', version: '2.2.0', codename: 'Жёлтое солнце',
+      public: true, demo: true, settings: state.settings, user_name: null, memory: {}, chats_count: state.chats.length,
+      default_system_prompt: DEFAULT_SYSTEM_PROMPT, max_input_chars: 600000, rate_limit: 0, archive: null,
+      cloud_max_chars: CLOUD_MAX_CHARS,
     };
-    tick();
-  });
-}
-
-async function initPWA() {
-  if (!('serviceWorker' in navigator)) return;
-  try {
-    const reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
-    swRegistration = reg;
-    if (reg.waiting) showUpdateBar(reg.waiting);
-    reg.addEventListener('updatefound', () => {
-      const nw = reg.installing;
-      if (!nw) return;
-      nw.addEventListener('statechange', () => {
-        if (nw.state === 'installed' && navigator.serviceWorker.controller) showUpdateBar(nw);
-      });
-    });
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (reloadingForUpdate) {
-        reloadingForUpdate = false;
-        window.location.reload();
-      }
-    });
-    // Тихая проверка обновлений: при возврате на вкладку и раз в 30 минут.
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) reg.update().catch(() => {});
-    });
-    setInterval(() => { if (!document.hidden) reg.update().catch(() => {}); }, 30 * 60 * 1000);
-  } catch (e) {
-    console.warn('[Minio AI] service worker:', e);
   }
-}
 
-async function checkUpdatesManually() {
-  if (!('serviceWorker' in navigator)) {
-    showToast('Автообновление сайта не поддерживается этим браузером', true);
-    return;
+  /* ------------------------------ server API --------------------------- */
+  function serverBase() { return state.driver === 'server' && state.serverBase ? state.serverBase : ''; }
+  function serverHeaders(extra) {
+    const h = Object.assign({}, extra || {});
+    if (serverBase() && state.serverSid) h['X-Minio-Session'] = state.serverSid;
+    return h;
   }
-  const btn = els.checkUpdateBtn;
-  if (btn) { btn.disabled = true; btn.textContent = 'Проверяю…'; }
-  try {
-    let reg = swRegistration || await navigator.serviceWorker.getRegistration();
-    if (!reg) {
-      reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
-      swRegistration = reg;
+  function captureSession(res) {
+    if (!IS_SITE || state.driver !== 'server') return;
+    const sid = res.headers.get('X-Minio-Session');
+    if (sid && /^[a-f0-9]{32}$/.test(sid) && sid !== state.serverSid) {
+      state.serverSid = sid;
+      try { localStorage.setItem(KV.serverSid, sid); } catch (e) {}
     }
-    if (reg.waiting) {
-      showUpdateBar(reg.waiting);
-      showToast('Доступно обновление — нажми «Перезагрузить»');
-      return;
-    }
-    await reg.update();
-    const worker = await waitForInstalledWorker(reg, 6000);
-    if (worker) {
-      showUpdateBar(worker);
-      showToast('Доступно обновление Minio AI');
-    } else {
-      showToast('У тебя последняя версия сайта (v' + SITE_VERSION + ')');
-    }
-  } catch (e) {
-    showToast('Не удалось проверить обновление: ' + (e && e.message ? e.message : e), true);
-  } finally {
-    if (btn) { btn.disabled = false; btn.textContent = 'Проверить обновление'; }
   }
-}
-
-/* ----------------------------- events -------------------------------- */
-function bindEvents() {
-  els.composer.addEventListener('submit', (e) => {
-    e.preventDefault();
-    if (state.busy) {
-      state.stopRequested = true;
-      return;
+  async function serverFetch(path, opts = {}) {
+    const init = { method: opts.method || 'GET', headers: serverHeaders(Object.assign({ Accept: 'application/json' }, opts.headers || {})) };
+    if (opts.body !== undefined) {
+      init.headers['Content-Type'] = 'application/json';
+      init.body = typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body);
     }
-    const text = els.input.value.trim();
-    if (!text) return;
-    sendMessage(text);
-  });
+    if (opts.signal) init.signal = opts.signal;
+    let res;
+    try {
+      res = await fetch(serverBase() + path, init);
+    } catch (e) {
+      const err = new Error(IS_SITE
+        ? 'Не удалось связаться с локальным сервером Minio. Проверь, что MinioWeb.exe запущен на компьютере, и адрес в настройках.'
+        : 'Не удалось связаться с сервером Minio AI. Проверь, что он запущен (MinioWeb.exe или minio_web.bat).');
+      err.network = true;
+      throw err;
+    }
+    captureSession(res);
+    return res;
+  }
+  async function serverApi(path, opts = {}) {
+    const res = await serverFetch(path, opts);
+    const ct = res.headers.get('content-type') || '';
+    let data = null;
+    if (ct.includes('application/json')) data = await res.json().catch(() => null);
+    else data = await res.text().catch(() => '');
+    if (!res.ok) {
+      const msg = (data && data.error) ? data.error : (typeof data === 'string' && data ? data.slice(0, 200) : 'HTTP ' + res.status);
+      const err = new Error(msg); err.status = res.status; throw err;
+    }
+    return data;
+  }
 
-  els.input.addEventListener('input', () => {
-    autoGrow();
+  function normalizeServerBase(url) {
+    let u = String(url || '').trim();
+    if (!u) return '';
+    if (!/^https?:\/\//i.test(u)) u = 'http://' + u;
+    try {
+      const parsed = new URL(u);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+      return parsed.origin + parsed.pathname.replace(/\/+$/, '');
+    } catch (e) { return ''; }
+  }
+
+  /* ------------------------------ status UI ---------------------------- */
+  function applyServerStatus(st) {
+    if (!st) return;
+    state.status = st;
+    state.ready = !!st.ready;
+    if (st.settings) state.settings = Object.assign({}, state.settings, st.settings);
+    renderStatus();
+    if (state.driver === 'server') {
+      if (state.ready) stopPolling();
+      else if (!state.pollTimer && st.state !== 'error') startPolling();
+    }
     updateSendState();
-  });
+  }
+  function stopPolling() { if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; } }
+  function startPolling() {
+    stopPolling();
+    state.pollTimer = setInterval(async () => {
+      if (state.driver !== 'server') { stopPolling(); return; }
+      try {
+        const st = await serverApi('/api/status');
+        if (state.driver !== 'server') return;
+        applyServerStatus(st);
+      } catch (e) { /* следующий тик попробует снова */ }
+    }, 1000);
+  }
 
-  els.input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
-      e.preventDefault();
-      if (state.busy) {
-        state.stopRequested = true;
-        return;
+  function renderStatus() {
+    const st = state.status || {};
+    const cloud = state.driver === 'cloud';
+    const ready = cloud || state.ready;
+    const s = state.settings || {};
+
+    // badge
+    els.modelBadge.classList.remove('ready', 'busy', 'error');
+    if (cloud) {
+      els.modelBadge.classList.add('ready');
+      els.modelBadgeText.textContent = 'Онлайн-демо · 4K';
+      els.modelBadge.title = 'Онлайн-демо: бесплатная облачная модель, окно ≈4K токенов (16 000 символов). Нативное 200K — на локальном сервере.';
+    } else if (ready) {
+      els.modelBadge.classList.add('ready');
+      els.modelBadgeText.textContent = (st.model || 'Minio') + ' · ' + formatK(st.context || 204800);
+      els.modelBadge.title = 'Модель: ' + (st.model || '—') + (st.quant ? ' (' + st.quant + ')' : '') + ' · ' + (st.device || st.backend || '');
+    } else if (st.state === 'error') {
+      els.modelBadge.classList.add('error');
+      els.modelBadgeText.textContent = 'Ошибка запуска';
+    } else {
+      els.modelBadge.classList.add('busy');
+      els.modelBadgeText.textContent = 'Загрузка модели…';
+    }
+
+    // load panel
+    const showLoad = !cloud && !ready;
+    els.loadPanel.hidden = !showLoad;
+    if (showLoad) {
+      const isErr = st.state === 'error';
+      const prog = String(st.progress || '');
+      const m = prog.match(/(\d{1,3})\s*%/);
+      els.loadPanel.classList.toggle('error', isErr);
+      els.loadPanel.classList.toggle('done', false);
+      els.loadLabel.textContent = isErr ? 'Не удалось запустить модель' : (prog || 'Запуск модели…');
+      if (m && !isErr) {
+        const pct = Math.max(0, Math.min(100, Number(m[1])));
+        els.progress.classList.remove('indeterminate');
+        els.progressBar.style.width = pct + '%';
+        els.loadPct.textContent = pct + '%';
+      } else {
+        els.progress.classList.add('indeterminate');
+        els.progressBar.style.width = '';
+        els.loadPct.textContent = '';
       }
-      const text = els.input.value.trim();
-      if (text) sendMessage(text);
+      els.loadNote.textContent = isErr
+        ? (st.error || 'Модель не смогла запуститься.')
+        : 'Первый запуск скачивает llama.cpp и модель Qwen3.5 (≈1,2 ГБ) в папку runtime/. Дальше всё запускается локально за несколько секунд.';
+      els.retryBtn.hidden = !isErr;
+      els.retryBtn.disabled = !!state.retryBusy;
+      els.retryBtn.textContent = state.retryBusy ? 'Перезапускаю…' : 'Попробовать снова';
     }
-  });
 
-  els.sendBtn.addEventListener('click', () => {
-    if (state.busy) {
-      state.stopRequested = true;
-      // submit не нужен: остановка обрабатывается здесь
-      els.sendBtn.blur();
+    // welcome texts
+    els.welcomeTitle.textContent = 'Чем помочь?';
+    if (cloud) {
+      els.welcomeSub.textContent = 'Онлайн-демо с бесплатной облачной моделью: до 4K токенов (≈16 000 символов). Для настоящего окна 200K подключи локальный сервер Minio.';
+      els.welcomeNote.innerHTML = 'Онлайн-демо на GitHub Pages: бесплатная модель, окно ≈4K токенов, чаты хранятся только в этом браузере. <b>Нативное 200K</b> работает в локальной версии Minio AI на твоём компьютере — нажми «Подключить 200K».';
+    } else if (ready) {
+      els.welcomeSub.textContent = 'Нативное внимание 200K токенов: Qwen3.5 держит в контексте весь длинный диалог и документы. Спроси о чём угодно.';
+      els.welcomeNote.innerHTML = 'Локальный сервер · <b>Qwen3.5</b> через llama.cpp · окно <b>200K</b> токенов нативно, без RAG и векторного архива. Фото и файлы не сохраняются на диск.' +
+        (st.public ? ' Публичный режим: у тебя отдельная сессия чатов и настроек.' : '');
+    } else {
+      els.welcomeSub.textContent = st.state === 'error' ? 'Модель не запустилась. Посмотри ошибку ниже и попробуй перезапустить.' : 'Загружаю модель с нативным вниманием 200K…';
+      els.welcomeNote.innerHTML = 'Первый запуск скачивает llama.cpp и модель Qwen3.5 в папку <b>runtime/</b> (≈1,2 ГБ). Модель работает локально: интернет для ответов не нужен.';
     }
-  });
 
-  els.suggestions.addEventListener('click', (e) => {
-    const btn = e.target.closest('button[data-prompt]');
-    if (!btn) return;
-    if (!state.ready) { showToast('Модель ещё загружается…'); return; }
-    if (state.busy) { showToast('Минио ещё отвечает…'); return; }
-    sendMessage(btn.dataset.prompt);
-  });
+    // topbar / sidebar connection buttons
+    if (IS_SITE) {
+      els.serverBtn.hidden = false;
+      els.serverBtn.textContent = cloud ? 'Подключить 200K' : '200K подключено';
+      els.connectBtn.hidden = false;
+    } else {
+      els.serverBtn.hidden = true;
+      els.connectBtn.hidden = true;
+    }
 
-  els.messages.addEventListener('click', async (e) => {
-    const btn = e.target.closest('.copy-btn');
-    if (!btn) return;
-    const idx = Number(btn.dataset.copy);
-    const msg = state.messages[idx];
-    if (!msg) return;
-    const ok = await copyText(msg.text);
-    showToast(ok ? 'Ответ скопирован' : 'Не удалось скопировать', !ok);
-  });
+    // profile / sidebar-foot
+    els.profileName.textContent = cloud ? 'Гость · демо' : (st.user_name || 'Minio AI');
+    els.versionSide.textContent = 'v' + (st.version || '2.2.0') + (cloud ? ' · демо' : (ready ? ' · 200K' : ' · запуск'));
+    els.contextCardTitle.textContent = cloud ? 'Демо-контекст 4K' : ('Контекст ' + formatK(st.context || 204800));
+    els.sidebarContext.textContent = cloud
+      ? ('Онлайн-демо ≈4K · ' + formatK(state.cloudChars) + ' / 16K симв.')
+      : ('Нативное внимание ' + formatK(st.context || 204800) + ' · занято ' + formatK(state.contextTokens));
 
-  els.clearBtn.addEventListener('click', () => {
-    if (state.busy) { showToast('Сначала останови генерацию'); return; }
+    // composer
+    if (cloud) {
+      els.composerChip.textContent = 'Онлайн-демо · 4K вместо 200K';
+      els.composerChip.classList.add('off');
+    } else if (ready) {
+      els.composerChip.textContent = (st.model || 'Qwen3.5') + ' · ' + formatK(st.context || 204800) + ' нативно';
+      els.composerChip.classList.remove('off');
+    } else {
+      els.composerChip.textContent = 'Модель загружается…';
+      els.composerChip.classList.add('off');
+    }
+    els.composerHint.textContent = cloud
+      ? 'Демо: до 16 000 символов на запрос. Enter — отправить, Shift+Enter — новая строка.'
+      : 'Enter — отправить, Shift+Enter — новая строка. Модель может ошибаться.';
+
+    // input availability
+    const canType = ready;
+    els.input.disabled = !canType;
+    els.input.placeholder = cloud ? 'Напиши сообщение Minio AI (демо)…' : (ready ? 'Напиши сообщение Minio AI…' : 'Модель загружается…');
+    els.input.maxLength = cloud ? 600000 : Number(st.max_input_chars || 600000);
+
+    // settings info grid
+    els.infoModel.textContent = cloud ? 'Онлайн-демо · ' + CLOUD_MODEL : ((st.model || '—') + (st.quant ? ' · ' + st.quant : ''));
+    els.infoDevice.textContent = cloud ? 'Облако Pollinations (бесплатно)' : (st.device || st.backend || '—');
+    els.infoContext.textContent = cloud ? '≈4K токенов (демо)' : (formatK(st.context || 204800) + (st.native_context ? ' из ' + formatK(st.native_context) + ' нативно' : ' нативно'));
+    els.infoVersion.textContent = 'v' + (st.version || '2.2.0') + ' · «' + (st.codename || 'Жёлтое солнце') + '»' + (cloud ? ' · сайт' : (st.public ? ' · публичный' : ''));
+
+    updateImageEntry();
+    renderContextMeter();
+  }
+
+  function updateImageEntry() {
+    if (!els.imageBtn) return;
+    const st = state.status || {};
+    const info = st.image;
+    const ok = state.driver === 'server' && !!(info && info.available);
+    els.imageBtn.hidden = !ok;
+    els.imageBtn.title = ok ? ('Генератор безопасных изображений ' + (info.model || 'Anima Turbo') + (info.busy ? ' · идёт генерация' : '')) : '';
+  }
+
+  function computeCloudChars() {
+    const sys = (state.settings.system_prompt || DEFAULT_SYSTEM_PROMPT);
+    let n = sys.length;
+    for (const m of state.messages) n += String(m.text || '').length;
+    return n;
+  }
+  function setContextFromMessages() {
+    if (state.driver === 'cloud') {
+      state.cloudChars = computeCloudChars();
+      state.contextTokens = Math.round(state.cloudChars / 4);
+      return;
+    }
+    const ctx = Number((state.status && state.status.context) || 204800);
+    let tokens = 0;
+    for (let i = state.messages.length - 1; i >= 0; i--) {
+      const m = state.messages[i];
+      if (m.role === 'assistant' && m.usage) {
+        const tot = Number(m.usage.total_tokens) || (Number(m.usage.prompt_tokens) || 0) + (Number(m.usage.completion_tokens) || 0);
+        if (tot > 0) { tokens = tot; break; }
+      }
+    }
+    if (!tokens) {
+      let chars = 0;
+      for (const m of state.messages) chars += String(m.text || '').length;
+      tokens = chars ? Math.round(chars / 3.2) : 0;
+    }
+    state.contextTokens = Math.max(0, Math.min(ctx, tokens));
+  }
+
+  function renderContextMeter() {
+    const cloud = state.driver === 'cloud';
+    const st = state.status || {};
+    if (cloud) {
+      const limit = CLOUD_MAX_CHARS;
+      const used = Math.min(limit, state.cloudChars || 0);
+      const pct = Math.max(0, Math.min(100, (used / limit) * 100));
+      els.contextChip.textContent = 'Демо: ' + formatK(state.cloudChars || 0) + ' / 16K симв.';
+      els.contextChip.title = 'Онлайн-демо: ' + fmtNum(state.cloudChars || 0) + ' из 16 000 символов (≈4K токенов). Настоящее окно 200K — на локальном сервере Minio.';
+      els.contextCardHead.textContent = 'Онлайн-демо: окно ≈4K токенов';
+      els.contextCounter.textContent = fmtNum(state.cloudChars || 0) + ' / 16 000 символов';
+      els.contextBar.style.width = pct + '%';
+      els.contextNote.textContent = 'Демо отправляет до 16 000 символов системного промпта и истории (≈4K токенов): самые старые сообщения отбрасываются. Настоящее нативное окно 200K доступно после подключения локального сервера Minio на твоём компьютере.';
+      const n = state.messages.length;
+      els.contextStatsChat.textContent = n + ' ' + plural(n, 'сообщение', 'сообщения', 'сообщений');
+      els.contextStatsFree.textContent = fmtNum(Math.max(0, limit - (state.cloudChars || 0))) + ' симв.';
+    } else {
+      const limit = Number(st.context || 204800);
+      const used = Math.min(limit, state.contextTokens || 0);
+      const pct = limit ? Math.max(0, Math.min(100, (used / limit) * 100)) : 0;
+      els.contextChip.textContent = 'Контекст ' + formatK(used) + ' / ' + formatK(limit);
+      els.contextChip.title = 'Занято ' + fmtNum(used) + ' из ' + fmtNum(limit) + ' токенов нативного окна. Модель видит диалог целиком, без RAG.';
+      els.contextCardHead.textContent = 'Нативное окно контекста';
+      els.contextCounter.textContent = fmtNum(used) + ' / ' + fmtNum(limit) + ' токенов';
+      els.contextBar.style.width = pct + '%';
+      els.contextNote.textContent = 'Модель видит весь диалог целиком в пределах ' + fmtNum(limit) + ' токенов (нативное внимание Qwen3.5, до ' + fmtNum(st.native_context || 262144) + '). Без RAG и векторного поиска. Когда окно заполнится, самые старые сообщения будут обрезаны с предупреждением.';
+      const n = state.messages.length;
+      els.contextStatsChat.textContent = n + ' ' + plural(n, 'сообщение', 'сообщения', 'сообщений');
+      els.contextStatsFree.textContent = fmtNum(Math.max(0, limit - used));
+    }
+    els.sidebarContext.textContent = cloud
+      ? ('Онлайн-демо ≈4K · ' + formatK(state.cloudChars || 0) + ' / 16K симв.')
+      : ('Нативное внимание ' + formatK(st.context || 204800) + ' · занято ' + formatK(state.contextTokens || 0));
+  }
+
+  /* ------------------------------ settings payloads -------------------- */
+  async function saveServerSettings(body) {
+    const data = await serverApi('/api/settings', { method: 'POST', body });
+    if (data && data.settings) state.settings = Object.assign({}, state.settings, data.settings);
+    if (data && data.status) applyServerStatus(data.status);
+    return data;
+  }
+
+  /* ------------------------------ chat list ---------------------------- */
+  function currentChat() { return state.chats.find((c) => c.id === state.activeId) || null; }
+  function setDocumentTitle() {
+    const cur = currentChat();
+    const t = cur && cur.title && cur.title !== 'Новый чат' ? cur.title + ' — Minio AI' : 'Minio AI — нативное внимание 200K';
+    document.title = t;
+  }
+  function applyServerState(data) {
+    if (!data) return;
+    if (Array.isArray(data.chats)) state.chats = data.chats;
+    if (data.active !== undefined) state.activeId = data.active;
+    if (data.chat) {
+      state.activeId = data.chat.id || state.activeId;
+      state.messages = Array.isArray(data.chat.messages) ? data.chat.messages.map((m) => Object.assign({}, m)) : [];
+    } else if (data.chat === null) {
+      state.messages = [];
+    }
+    expandedUsers.clear();
+  }
+
+  function renderChatList() {
+    els.chatList.innerHTML = '';
+    if (!state.chats.length) {
+      const empty = document.createElement('div');
+      empty.className = 'sidebar-empty';
+      empty.textContent = 'Пока нет чатов. Напиши первое сообщение — он появится здесь.';
+      els.chatList.appendChild(empty);
+      return;
+    }
+    const sorted = state.chats.slice().sort((a, b) => tsOf(b) - tsOf(a));
+    let lastGroup = '';
+    for (const c of sorted) {
+      const ts = tsOf(c);
+      const group = dayGroup(ts);
+      if (group !== lastGroup) {
+        lastGroup = group;
+        const label = document.createElement('div');
+        label.className = 'chat-group-label';
+        label.textContent = group;
+        els.chatList.appendChild(label);
+      }
+      const item = document.createElement('div');
+      item.className = 'chat-item' + (c.id === state.activeId ? ' active' : '');
+      item.dataset.id = c.id;
+
+      if (state.renamingId === c.id) {
+        const input = document.createElement('input');
+        input.className = 'chat-rename';
+        input.type = 'text';
+        input.maxLength = 80;
+        input.value = c.title || 'Новый чат';
+        input.setAttribute('aria-label', 'Новое название чата');
+        let done = false;
+        const finish = (commit) => {
+          if (done) return;
+          done = true;
+          const val = input.value;
+          if (commit) commitRename(c.id, val); else { state.renamingId = null; renderChatList(); }
+        };
+        input.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter') { ev.preventDefault(); finish(true); }
+          else if (ev.key === 'Escape') { ev.preventDefault(); finish(false); }
+        });
+        input.addEventListener('blur', () => finish(true));
+        input.addEventListener('click', (ev) => ev.stopPropagation());
+        item.appendChild(input);
+        els.chatList.appendChild(item);
+        setTimeout(() => { try { input.focus(); input.select(); } catch (e) {} }, 0);
+        continue;
+      }
+
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'chat-open';
+      open.title = c.title || 'Новый чат';
+      const icon = document.createElement('span');
+      icon.innerHTML = SVG.chat;
+      icon.style.display = 'inline-flex';
+      const title = document.createElement('span');
+      title.className = 'chat-title';
+      title.textContent = c.title || 'Новый чат';
+      open.appendChild(icon);
+      open.appendChild(title);
+      open.addEventListener('click', () => selectChat(c.id));
+
+      const acts = document.createElement('div');
+      acts.className = 'chat-acts';
+      const ren = document.createElement('button');
+      ren.type = 'button'; ren.className = 'chat-act chat-ren';
+      ren.title = 'Переименовать чат'; ren.setAttribute('aria-label', 'Переименовать чат');
+      ren.innerHTML = SVG.pencil;
+      ren.addEventListener('click', (ev) => { ev.stopPropagation(); if (state.busy) { toast('Сначала дождись окончания ответа или останови генерацию', true); return; } state.renamingId = c.id; renderChatList(); });
+      const del = document.createElement('button');
+      del.type = 'button'; del.className = 'chat-act chat-del';
+      del.title = 'Удалить чат'; del.setAttribute('aria-label', 'Удалить чат');
+      del.innerHTML = SVG.trash;
+      del.addEventListener('click', (ev) => { ev.stopPropagation(); deleteChat(c.id); });
+      acts.appendChild(ren); acts.appendChild(del);
+
+      item.appendChild(open);
+      item.appendChild(acts);
+      els.chatList.appendChild(item);
+    }
+  }
+
+  async function commitRename(id, value) {
+    if (state.renamingBusy) return;
+    const title = truncateTitle(value);
+    const cur = state.chats.find((c) => c.id === id);
+    const old = cur ? cur.title : '';
+    state.renamingId = null;
+    if (!cur || !title || title === old) { renderChatList(); return; }
+    state.renamingBusy = true;
+    try {
+      if (state.driver === 'server') {
+        const data = await serverApi('/api/chats/' + encodeURIComponent(id), { method: 'PATCH', body: { title } });
+        if (Array.isArray(data && data.chats)) state.chats = data.chats;
+        if (data && data.chat && data.chat.id === state.activeId) state.activeId = data.chat.id;
+      } else {
+        cur.title = title;
+        cur.updated_ts = Date.now() / 1000;
+        cur.updated = new Date().toISOString().slice(0, 19);
+        saveCloudStore(state.cloudStore);
+        state.chats = cloudChatsList(state.cloudStore);
+      }
+      toast('Чат переименован');
+    } catch (e) {
+      toast('Не удалось переименовать чат: ' + e.message, true);
+    } finally {
+      state.renamingBusy = false;
+      renderChatList();
+      setDocumentTitle();
+    }
+  }
+
+  function cloudPickActive(store) {
+    const list = cloudChatsList(store);
+    if (store.active && store.chats[store.active]) return store.active;
+    return list.length ? list[0].id : null;
+  }
+
+  async function selectChat(id) {
+    if (state.busy) { toast('Сначала дождись окончания ответа или останови генерацию', true); return; }
+    closeMobileSidebar();
+    if (state.renamingId) { state.renamingId = null; }
+    if (id === state.activeId) { renderChatList(); focusInput(); return; }
+    try {
+      if (state.driver === 'server') {
+        const data = await serverApi('/api/chats/' + encodeURIComponent(id) + '/select', { method: 'POST', body: {} });
+        applyServerState(data);
+        if (data && data.status) applyServerStatus(data.status);
+      } else {
+        const store = state.cloudStore, c = store.chats[id];
+        if (!c) { toast('Чат не найден', true); return; }
+        store.active = id;
+        saveCloudStore(store);
+        state.activeId = id;
+        state.messages = c.messages.map((m) => Object.assign({}, m));
+        expandedUsers.clear();
+      }
+      renderAll(false);
+      els.chatScroll.scrollTop = els.chatScroll.scrollHeight;
+      focusInput();
+    } catch (e) {
+      toast('Не удалось открыть чат: ' + e.message, true);
+    }
+  }
+
+  function newChat() {
+    if (state.busy) { toast('Сначала дождись окончания ответа или останови генерацию', true); return; }
+    closeMobileSidebar();
+    state.renamingId = null;
+    if (!state.activeId && !state.messages.length) { focusInput(); return; }
+    state.activeId = null;
     state.messages = [];
-    state.history = [];
-    state.cacheValid = false;
-    state.cacheLen = 0;
-    if (state.engine) state.engine.reset();
-    persist();
-    renderMessages();
+    expandedUsers.clear();
+    if (state.driver === 'cloud') {
+      state.cloudStore.active = null;
+      saveCloudStore(state.cloudStore);
+    }
+    els.input.value = '';
+    autoGrow();
+    renderAll(false);
     els.chatScroll.scrollTop = 0;
     focusInput();
-    showToast('Новый чат начат · архив памяти сохранён');
-  });
+  }
 
-  els.themeBtn.addEventListener('click', () => {
-    const cur = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
-    applyTheme(cur === 'light' ? 'dark' : 'light');
-  });
-
-  els.retryBtn.addEventListener('click', () => {
-    if (!state.ready) boot();
-  });
-
-  els.settingsBtn.addEventListener('click', openSettings);
-  els.settingsModal.addEventListener('click', (e) => {
-    if (e.target === els.settingsModal) { closeSettings(); return; }
-    const closer = e.target.closest('[data-close]');
-    if (closer) closeSettings();
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !els.settingsModal.hidden) closeSettings();
-  });
-  els.settingArchive.addEventListener('change', () => {
-    state.archiveEnabled = !!els.settingArchive.checked;
-    persistSettings();
-    showToast(state.archiveEnabled ? 'Поиск по архиву включён' : 'Поиск по архиву выключен');
-  });
-  els.clearArchiveBtn.addEventListener('click', () => {
-    if (!state.archive.length) { showToast('Архив уже пуст'); return; }
-    if (!window.confirm('Очистить архив долгой памяти? Текущий чат останется, но Minio забудет старые фрагменты.')) return;
-    state.archive = [];
-    persistArchive();
-    updateArchiveUI();
-    showToast('Архив памяти очищен');
-  });
-  els.checkUpdateBtn.addEventListener('click', checkUpdatesManually);
-  els.updateCloseBtn.addEventListener('click', () => { els.updateBar.hidden = true; });
-  els.updateReloadBtn.addEventListener('click', () => {
-    if (waitingWorker) {
-      reloadingForUpdate = true;
-      waitingWorker.postMessage({ type: 'SKIP_WAITING' });
-      setTimeout(() => { if (reloadingForUpdate) window.location.reload(); }, 1800);
-    } else {
-      window.location.reload();
+  async function deleteChat(id) {
+    if (state.busy) { toast('Сначала дождись окончания ответа или останови генерацию', true); return; }
+    const cur = state.chats.find((c) => c.id === id);
+    const title = cur ? cur.title : 'этот чат';
+    if (!window.confirm('Удалить чат «' + title + '»? Это действие нельзя отменить.')) return;
+    try {
+      if (state.driver === 'server') {
+        const data = await serverApi('/api/chats/' + encodeURIComponent(id), { method: 'DELETE' });
+        state.chats = Array.isArray(data.chats) ? data.chats : [];
+        state.activeId = data.active || null;
+        state.messages = data.chat && Array.isArray(data.chat.messages) ? data.chat.messages.map((m) => Object.assign({}, m)) : [];
+        expandedUsers.clear();
+        if (data.status) applyServerStatus(data.status);
+      } else {
+        const store = state.cloudStore;
+        delete store.chats[id];
+        if (store.active === id) store.active = null;
+        saveCloudStore(store);
+        state.chats = cloudChatsList(store);
+        state.activeId = cloudPickActive(store);
+        if (state.activeId) { store.active = state.activeId; saveCloudStore(store); state.messages = store.chats[state.activeId].messages.map((m) => Object.assign({}, m)); }
+        else state.messages = [];
+        expandedUsers.clear();
+      }
+      renderAll(false);
+      if (state.messages.length) els.chatScroll.scrollTop = els.chatScroll.scrollHeight;
+      toast('Чат удалён');
+    } catch (e) {
+      toast('Не удалось удалить чат: ' + e.message, true);
     }
-  });
-}
+  }
 
-function init() {
-  applyTheme(localStorage.getItem(LS.theme) || 'dark');
-  loadState();
-  bindEvents();
-  if (els.versionLabel) els.versionLabel.textContent = SITE_VERSION;
-  els.settingArchive.checked = state.archiveEnabled;
-  updateArchiveUI();
-  renderMessages();
-  autoGrow();
-  updateSendState();
-  if (!state.messages.length) els.welcome.hidden = false;
-  boot();
-  initPWA();
-}
+  function renderAll(scroll) {
+    if (state.renamingId && !state.chats.some((c) => c.id === state.renamingId)) state.renamingId = null;
+    renderChatList();
+    setDocumentTitle();
+    setContextFromMessages();
+    renderMessages(scroll);
+    renderStatus();
+    updateSendState();
+  }
 
-init();
+  /* ------------------------------ messages UI -------------------------- */
+  function assistantAvatar() {
+    const av = document.createElement('div');
+    av.className = 'avatar assistant-avatar';
+    const img = document.createElement('img');
+    img.src = 'avatar.svg'; img.alt = 'Жёлтое солнце'; img.width = 34; img.height = 34;
+    av.appendChild(img);
+    return av;
+  }
+
+  function userNode(m, idx) {
+    const row = document.createElement('div');
+    row.className = 'msg user';
+    const body = document.createElement('div');
+    body.className = 'msg-body';
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble' + (m.pending ? ' pending-user' : '');
+    const full = String(m.text || '');
+    const isLong = full.length > 560 || (full.match(/\n/g) || []).length > 10;
+    if (isLong && !state.expandedUsers.has(idx)) {
+      let cut = 500;
+      const nl = full.indexOf('\n', 300);
+      const sp = full.lastIndexOf(' ', 500);
+      if (nl > 0 && nl < 520) cut = nl; else if (sp > 300) cut = sp;
+      bubble.appendChild(document.createTextNode(full.slice(0, cut) + '…'));
+      const more = document.createElement('button');
+      more.type = 'button'; more.className = 'user-more';
+      more.textContent = 'Показать полностью · ' + fmtNum(full.length) + ' симв.';
+      more.addEventListener('click', () => {
+        state.expandedUsers.add(idx);
+        bubble.textContent = full;
+      });
+      bubble.appendChild(more);
+    } else {
+      bubble.textContent = full;
+    }
+    body.appendChild(bubble);
+    row.appendChild(body);
+    return row;
+  }
+
+  function assistantNode(m, idx, isLast) {
+    const row = document.createElement('div');
+    row.className = 'msg assistant';
+    row.appendChild(assistantAvatar());
+    const body = document.createElement('div');
+    body.className = 'msg-body';
+
+    const meta = document.createElement('div');
+    meta.className = 'msg-meta';
+    const name = document.createElement('span'); name.textContent = 'Minio';
+    meta.appendChild(name);
+    if (m.time) { const tm = document.createElement('span'); tm.textContent = timeLabel(m.time); meta.appendChild(tm); }
+    if (m.stopped) { const tag = document.createElement('span'); tag.className = 'meta-tag'; tag.textContent = 'остановлено'; meta.appendChild(tag); }
+    if (m.usage && m.usage.completion_tokens) {
+      const tag = document.createElement('span'); tag.className = 'meta-tag'; tag.textContent = fmtNum(m.usage.completion_tokens) + ' ток.';
+      meta.appendChild(tag);
+    }
+    body.appendChild(meta);
+
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble markdown' + (m.error ? ' error-text' : '');
+    if (m.text) bubble.innerHTML = renderMarkdown(m.text);
+    else if (m.error) bubble.textContent = m.text || 'Ошибка';
+    body.appendChild(bubble);
+
+    if (m.note) { const note = document.createElement('div'); note.className = 'msg-note'; note.textContent = m.note; body.appendChild(note); }
+
+    const acts = document.createElement('div');
+    acts.className = 'msg-actions';
+    if (m.text && !m.error) {
+      const copy = document.createElement('button');
+      copy.type = 'button'; copy.className = 'msg-act act-copy';
+      copy.innerHTML = SVG.copy + '<span>Копировать</span>';
+      copy.addEventListener('click', () => copyMessage(m, copy));
+      acts.appendChild(copy);
+    }
+    if (isLast && !state.busy && !m.error) {
+      const regen = document.createElement('button');
+      regen.type = 'button'; regen.className = 'msg-act act-regen';
+      regen.title = 'Сгенерировать ответ заново';
+      regen.innerHTML = SVG.regen + '<span>Перегенерировать</span>';
+      regen.addEventListener('click', regenerate);
+      acts.appendChild(regen);
+    }
+    body.appendChild(acts);
+    row.appendChild(body);
+    return row;
+  }
+
+  function typingNode(label) {
+    const row = document.createElement('div');
+    row.className = 'msg assistant';
+    row.appendChild(assistantAvatar());
+    const body = document.createElement('div');
+    body.className = 'msg-body';
+    const meta = document.createElement('div');
+    meta.className = 'msg-meta';
+    const name = document.createElement('span'); name.textContent = 'Minio';
+    meta.appendChild(name);
+    body.appendChild(meta);
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble pending';
+    const dots = document.createElement('span'); dots.className = 'typing-dots';
+    dots.innerHTML = '<i></i><i></i><i></i>';
+    bubble.appendChild(dots);
+    if (label) {
+      const tx = document.createElement('span');
+      tx.textContent = label; tx.style.marginLeft = '8px'; tx.style.fontSize = '13px'; tx.style.color = 'var(--muted)';
+      bubble.appendChild(tx);
+    }
+    body.appendChild(bubble);
+    row.appendChild(body);
+    return row;
+  }
+
+  function renderMessages(scroll) {
+    const hasChat = state.messages.length > 0 || state.busy;
+    els.welcome.hidden = hasChat;
+    els.messages.innerHTML = '';
+    state.messages.forEach((m, i) => {
+      if (m.role === 'user') els.messages.appendChild(userNode(m, i));
+      else {
+        const isLast = i === state.messages.length - 1 || !state.messages.slice(i + 1).some((x) => x.role === 'assistant');
+        els.messages.appendChild(assistantNode(m, i, isLast && !state.busy));
+      }
+    });
+    if (hasChat && scroll !== false) scrollToBottom(scroll === true);
+  }
+
+  async function copyMessage(m, btn) {
+    const ok = await copyText(String(m.text || ''));
+    if (ok) {
+      const old = btn.innerHTML;
+      btn.innerHTML = SVG.check + '<span>Скопировано</span>';
+      setTimeout(() => { btn.innerHTML = old; }, 1600);
+    } else {
+      toast('Не удалось скопировать текст', true);
+    }
+  }
+
+  /* ------------------------------ composer ----------------------------- */
+  function autoGrow() {
+    const ta = els.input;
+    ta.style.height = 'auto';
+    ta.style.height = Math.min(ta.scrollHeight || 24, 180) + 'px';
+  }
+  function isReady() { return state.driver === 'cloud' || !!state.ready; }
+  function updateSendState() {
+    if (state.busy) {
+      els.sendBtn.disabled = false;
+      els.sendBtn.classList.add('stop');
+      els.sendBtn.title = 'Остановить генерацию';
+      els.sendBtn.setAttribute('aria-label', 'Остановить генерацию');
+      els.sendBtn.innerHTML = '<span class="stop-square"></span>';
+      return;
+    }
+    els.sendBtn.classList.remove('stop');
+    els.sendBtn.title = 'Отправить';
+    els.sendBtn.setAttribute('aria-label', 'Отправить');
+    els.sendBtn.innerHTML = SVG.send;
+    const hasText = els.input.value.trim().length > 0;
+    els.sendBtn.disabled = !isReady() || !hasText;
+  }
+
+  async function sendMessage() {
+    if (state.busy) return;
+    if (!isReady()) { toast('Модель ещё загружается — подожди немного', true); return; }
+    const raw = els.input.value.trim();
+    if (!raw) return;
+    if (raw.length > Number(els.input.maxLength || 600000)) { toast('Слишком длинное сообщение', true); return; }
+
+    const snapshot = snapshotState();
+    els.input.value = '';
+    autoGrow();
+    closeMobileSidebar();
+
+    const now = Math.floor(Date.now() / 1000);
+    state.messages.push({ role: 'user', text: raw, time: now, pending: true });
+    if (state.driver === 'cloud') cloudEnsureChat(raw);
+    state.busy = true;
+    renderMessages(true);
+    updateSendState();
+
+    const body = { chat_id: state.activeId || null, message: raw };
+    await runStream(body, { snapshot, isRegenerate: false });
+  }
+
+  async function regenerate() {
+    if (state.busy || !isReady()) return;
+    const lastUserIdx = (() => { for (let i = state.messages.length - 1; i >= 0; i--) if (state.messages[i].role === 'user') return i; return -1; })();
+    if (lastUserIdx < 0) { toast('Нет вопроса для повторного ответа', true); return; }
+    if (state.driver === 'server' && !state.activeId) return;
+    const snapshot = snapshotState();
+    // Убираем хвост из ответов ассистента (и ошибок), оставляем вопрос пользователя.
+    while (state.messages.length > lastUserIdx + 1) state.messages.pop();
+    state.messages[lastUserIdx].pending = true;
+    state.busy = true;
+    renderMessages(true);
+    updateSendState();
+    const body = state.driver === 'server'
+      ? { chat_id: state.activeId, regenerate: true }
+      : { chat_id: state.activeId, regenerate: true, message: state.messages[lastUserIdx].text };
+    await runStream(body, { snapshot, isRegenerate: true });
+  }
+
+  function snapshotState() {
+    return {
+      activeId: state.activeId,
+      chats: state.chats.map((c) => Object.assign({}, c)),
+      messages: state.messages.map((m) => Object.assign({}, m)),
+      cloud: state.driver === 'cloud' ? JSON.parse(JSON.stringify(state.cloudStore)) : null,
+    };
+  }
+  function restoreSnapshot(snap) {
+    if (!snap) return;
+    state.activeId = snap.activeId;
+    state.chats = snap.chats;
+    state.messages = snap.messages;
+    if (snap.cloud) { state.cloudStore = snap.cloud; saveCloudStore(state.cloudStore); }
+    expandedUsers.clear();
+  }
+
+  /* ------------------------------ streaming ---------------------------- */
+  function nowIso() { return new Date().toISOString().slice(0, 19); }
+  function nowSec() { return Math.floor(Date.now() / 1000); }
+  function isAbort(e, st) { return !!(st && st.aborted) || (e && (e.name === 'AbortError' || e.code === 20)); }
+  function cancelRaf(st) { if (st && st.raf) { cancelAnimationFrame(st.raf); st.raf = 0; } }
+  function clearPending() { for (const m of state.messages) { if (m && m.pending) delete m.pending; } }
+
+  function finishStreamUI() {
+    state.busy = false; state.stream = null; state.controller = null;
+    updateSendState();
+    renderContextMeter();
+  }
+
+  function onDelta(st, piece) {
+    if (!piece || state.stream !== st) return;
+    if (st.phase === 'placeholder') {
+      st.phase = 'streaming';
+      if (st.bubble) {
+        st.bubble.classList.remove('pending');
+        st.bubble.classList.add('markdown', 'streaming');
+        st.bubble.innerHTML = '';
+      }
+    }
+    st.text += piece;
+    if (st.bubble && !st.raf) {
+      const stick = nearBottom();
+      st.raf = requestAnimationFrame(() => {
+        st.raf = 0;
+        if (state.stream !== st || !st.bubble) return;
+        st.bubble.innerHTML = renderMarkdown(st.text);
+        if (stick) scrollToBottom(false);
+      });
+    }
+  }
+
+  function stopStreaming() {
+    const st = state.stream;
+    if (!st) return;
+    st.aborted = true;
+    try { st.controller.abort(); } catch (e) { /* ignore */ }
+  }
+
+  async function runStream(body, ctx) {
+    const ctrl = new AbortController();
+    const st = {
+      driver: state.driver, body, controller: ctrl, aborted: false, phase: 'placeholder', text: '',
+      meta: null, raf: 0, row: null, bubble: null, ctx, trimmedNotified: false, chatId: state.activeId,
+    };
+    state.controller = ctrl;
+    state.stream = st;
+    const row = typingNode('Думаю…');
+    els.messages.appendChild(row);
+    st.row = row;
+    st.bubble = row.querySelector('.bubble');
+    scrollToBottom(true);
+    try {
+      if (state.driver === 'server') await runServerStream(st);
+      else await runCloudStream(st);
+    } catch (e) {
+      if (state.stream !== st) return;
+      if (isAbort(e, st)) { onAbort(st); return; }
+      if (st.driver === 'server') { if (!st.meta) onServerBeforeMetaError(st, (e && e.message) || 'Ошибка'); else onServerMidErrorEvent(st, (e && e.message) || 'Ошибка'); }
+      else onCloudError(st, (e && e.message) || 'Ошибка');
+    }
+  }
+
+  /* ---- server stream ---- */
+  function onServerMeta(st, ev) {
+    st.meta = ev;
+    if (ev.chat_id) { state.activeId = ev.chat_id; st.chatId = ev.chat_id; }
+    clearPending();
+    if (ev.trimmed > 0 && !st.trimmedNotified) {
+      st.trimmedNotified = true;
+      toast('В окно ' + formatK(ev.context || 204800) + ' не поместились старые сообщения (обрезано ' + fmtNum(ev.trimmed) + ') — модель видит только последние.', true);
+    }
+    if (ev.chat_id) {
+      let c = state.chats.find((x) => x.id === ev.chat_id);
+      if (!c) {
+        c = { id: ev.chat_id, title: ev.title || 'Новый чат', updated_ts: Date.now() / 1000, count: state.messages.length };
+        state.chats.unshift(c);
+      } else if (ev.title) {
+        c.title = ev.title;
+      }
+      c.updated_ts = Date.now() / 1000;
+      state.chats.sort((a, b) => tsOf(b) - tsOf(a));
+    }
+    if (Number(ev.prompt_tokens) > 0) state.contextTokens = Number(ev.prompt_tokens);
+    renderChatList();
+    setDocumentTitle();
+    renderContextMeter();
+  }
+
+  async function runServerStream(st) {
+    let res;
+    try {
+      res = await fetch(serverBase() + '/api/chat/stream', {
+        method: 'POST',
+        headers: serverHeaders({ 'Content-Type': 'application/json', Accept: 'text/event-stream' }),
+        body: JSON.stringify(st.body),
+        signal: st.controller.signal,
+      });
+      captureSession(res);
+    } catch (e) {
+      if (isAbort(e, st)) { onAbort(st); return; }
+      onServerBeforeMetaError(st, (e && e.message) || 'Нет связи с сервером');
+      return;
+    }
+    if (!res.ok) {
+      let msg = 'HTTP ' + res.status;
+      try {
+        const ct = res.headers.get('content-type') || '';
+        if (ct.includes('json')) { const d = await res.json(); if (d && d.error) msg = d.error; }
+        else { const t = await res.text(); if (t) msg = t.slice(0, 300); }
+      } catch (e) { /* ignore */ }
+      onServerBeforeMetaError(st, msg);
+      return;
+    }
+    if (!res.body) { onServerBeforeMetaError(st, 'Сервер не прислал поток ответа'); return; }
+    let buf = '', metaSeen = false, doneEv = null, errEv = '', netErr = '';
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf('\n\n')) !== -1) {
+          const block = buf.slice(0, i);
+          buf = buf.slice(i + 2);
+          for (const line of block.split('\n')) {
+            if (!line.startsWith('data:')) continue;
+            const raw = line.slice(5).trim();
+            if (!raw) continue;
+            let ev;
+            try { ev = JSON.parse(raw); } catch (e) { continue; }
+            if (ev.type === 'meta') { metaSeen = true; onServerMeta(st, ev); }
+            else if (ev.type === 'delta') { onDelta(st, ev.text || ''); }
+            else if (ev.type === 'error') { errEv = ev.message || 'Ошибка модели'; }
+            else if (ev.type === 'done') { doneEv = ev; }
+          }
+        }
+      }
+    } catch (e) {
+      if (isAbort(e, st)) { onAbort(st); return; }
+      netErr = (e && e.message) || 'Соединение прервалось';
+    }
+    if (state.stream !== st) return;
+    if (st.aborted) { onAbort(st); return; }
+    if (doneEv) { onServerDone(st, doneEv); return; }
+    if (errEv) { onServerMidErrorEvent(st, errEv); return; }
+    if (!metaSeen) { onServerBeforeMetaError(st, netErr || 'Сервер закрыл соединение без ответа'); return; }
+    onServerNetDrop(st, netErr || 'Соединение с сервером прервалось');
+  }
+
+  function onServerDone(st, ev) {
+    cancelRaf(st);
+    const u = ev.usage || {};
+    const tot = Number(u.total_tokens) || (Number(u.prompt_tokens) || 0) + (Number(u.completion_tokens) || 0);
+    if (Array.isArray(ev.chats)) state.chats = ev.chats;
+    if (ev.chat_id) state.activeId = ev.chat_id;
+    if (ev.chat && Array.isArray(ev.chat.messages)) {
+      state.messages = ev.chat.messages.map((m) => Object.assign({}, m));
+      expandedUsers.clear();
+    }
+    if (tot > 0) {
+      const lim = Number(ev.context || (state.status && state.status.context) || 204800);
+      state.contextTokens = Math.min(lim, tot);
+    }
+    if (ev.trimmed > 0 && !st.trimmedNotified) {
+      st.trimmedNotified = true;
+      toast('В окно ' + formatK(ev.context || 204800) + ' не поместились старые сообщения — модель видит только последние.', true);
+    }
+    finishStreamUI();
+    renderAll(true);
+    focusInput();
+  }
+
+  function onServerBeforeMetaError(st, msg) {
+    cancelRaf(st);
+    const snap = st.ctx && st.ctx.snapshot;
+    restoreSnapshot(snap);
+    finishStreamUI();
+    renderAll(false);
+    scrollToBottom(true);
+    if (st.driver === 'server' && !(st.ctx && st.ctx.isRegenerate) && st.body && st.body.message && !els.input.value.trim()) {
+      els.input.value = st.body.message;
+      autoGrow();
+      updateSendState();
+    }
+    toast('Ошибка: ' + msg, true);
+    focusInput();
+  }
+
+  function onServerMidErrorEvent(st, msg) {
+    cancelRaf(st);
+    clearPending();
+    const t = nowSec();
+    if (st.text) {
+      state.messages.push({ role: 'assistant', text: st.text, time: t, stopped: true, model: (st.meta && st.meta.model) || '', note: 'Ошибка модели: ' + msg });
+    } else {
+      state.messages.push({ role: 'assistant', text: 'Ошибка: ' + msg, error: true, time: t });
+    }
+    const c = state.chats.find((x) => x.id === (st.meta && st.meta.chat_id || state.activeId));
+    if (c) { c.updated_ts = Date.now() / 1000; c.count = state.messages.length; }
+    finishStreamUI();
+    renderAll(true);
+    toast('Ошибка: ' + msg, true);
+    focusInput();
+  }
+
+  function onServerNetDrop(st, msg) {
+    cancelRaf(st);
+    clearPending();
+    const t = nowSec();
+    if (st.text) {
+      state.messages.push({ role: 'assistant', text: st.text, time: t, stopped: true, model: (st.meta && st.meta.model) || '', note: 'Соединение прервалось — сохранена видимая часть ответа.' });
+    } else {
+      state.messages.push({ role: 'assistant', text: 'Ошибка: ' + msg, error: true, time: t });
+    }
+    const c = state.chats.find((x) => x.id === (st.meta && st.meta.chat_id || state.activeId));
+    if (c) { c.updated_ts = Date.now() / 1000; c.count = state.messages.length; }
+    const chatId = st.chatId || state.activeId;
+    finishStreamUI();
+    renderAll(true);
+    toast('Ошибка: ' + msg, true);
+    if (chatId) syncAfterStop(chatId, 700, 0);
+  }
+
+  function syncAfterStop(chatId, delay, attempt) {
+    if (delay == null) delay = 700;
+    if (attempt == null) attempt = 0;
+    setTimeout(async () => {
+      if (state.driver !== 'server' || !chatId) return;
+      if (state.busy) { if (attempt < 6) syncAfterStop(chatId, 1200, attempt + 1); return; }
+      try {
+        const [one, list] = await Promise.all([
+          serverApi('/api/chats/' + encodeURIComponent(chatId)),
+          serverApi('/api/chats'),
+        ]);
+        if (state.driver !== 'server') return;
+        if (Array.isArray(list && list.chats)) state.chats = list.chats;
+        const serverMsgs = one && one.chat && Array.isArray(one.chat.messages) ? one.chat.messages : null;
+        const hasReply = serverMsgs && serverMsgs.length && serverMsgs[serverMsgs.length - 1].role === 'assistant';
+        if (hasReply) {
+          if (state.activeId === chatId) {
+            const localLast = state.messages[state.messages.length - 1];
+            const srvLast = serverMsgs[serverMsgs.length - 1];
+            if (!localLast || localLast.role !== 'assistant' || localLast.text !== srvLast.text || !localLast.stopped) {
+              state.messages = serverMsgs.map((m) => Object.assign({}, m));
+              expandedUsers.clear();
+              if (state.renamingId !== chatId) renderAll(false);
+            }
+          }
+          renderChatList();
+          setDocumentTitle();
+          renderContextMeter();
+        } else {
+          renderChatList();
+          setDocumentTitle();
+          if (attempt < 5) syncAfterStop(chatId, Math.min(3000, delay * 1.6), attempt + 1);
+        }
+      } catch (e) { /* тихо: следующий шаг или пользователь сам обновит */ }
+    }, delay);
+  }
+
+  /* ---- cloud stream ---- */
+  function cloudEnsureChat(firstText) {
+    const store = state.cloudStore;
+    let cid = state.activeId;
+    if (!cid || !store.chats[cid]) {
+      cid = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+      store.chats[cid] = {
+        id: cid, title: truncateTitle(firstText), created: nowIso(), updated: nowIso(),
+        updated_ts: Date.now() / 1000, messages: [],
+      };
+      state.activeId = cid;
+    }
+    const c = store.chats[cid];
+    if ((!c.title || c.title === 'Новый чат') && firstText) c.title = truncateTitle(firstText);
+    c.updated_ts = Date.now() / 1000;
+    c.updated = nowIso();
+    store.active = cid;
+    state.chats = cloudChatsList(store);
+    return c;
+  }
+
+  function cloudCommit() {
+    const store = state.cloudStore;
+    const cid = state.activeId;
+    if (!cid || !store.chats[cid]) return;
+    const chat = store.chats[cid];
+    clearPending();
+    chat.messages = state.messages
+      .filter((m) => !m.error && (m.role === 'user' || m.role === 'assistant') && String(m.text || '') !== '')
+      .map((m) => {
+        const o = { role: m.role, text: String(m.text || ''), time: m.time || nowSec() };
+        if (m.stopped) o.stopped = true;
+        return o;
+      });
+    const firstUser = chat.messages.find((m) => m.role === 'user');
+    if (firstUser) chat.title = truncateTitle(firstUser.text);
+    chat.updated_ts = Date.now() / 1000;
+    chat.updated = nowIso();
+    store.active = cid;
+    saveCloudStore(store);
+    state.chats = cloudChatsList(store);
+  }
+
+  function buildCloudPayload(st) {
+    const sys = String(state.settings.system_prompt || '').trim() || DEFAULT_SYSTEM_PROMPT;
+    const hist = state.messages
+      .filter((m) => !m.error && (m.role === 'user' || m.role === 'assistant') && String(m.text || '') !== '')
+      .map((m) => ({ role: m.role, content: String(m.text || '') }));
+    if (!hist.length || hist[hist.length - 1].role !== 'user') throw new Error('Нет сообщения пользователя для отправки.');
+    const last = hist[hist.length - 1];
+    if (sys.length + last.content.length > CLOUD_MAX_CHARS) {
+      throw new Error('Сообщение вместе с системным промптом не помещается в онлайн-демо (' + fmtNum(sys.length + last.content.length) + ' из 16 000 символов). Сократи текст или подключи локальный сервер Minio 200K — там нативное окно 200K токенов.');
+    }
+    let total = sys.length + last.content.length;
+    const kept = [last];
+    for (let i = hist.length - 2; i >= 0; i--) {
+      const len = hist[i].content.length;
+      if (total + len > CLOUD_MAX_CHARS) break;
+      kept.unshift(hist[i]);
+      total += len;
+    }
+    while (kept.length && kept[0].role !== 'user') kept.shift();
+    const trimmed = hist.length - kept.length;
+    const messages = [{ role: 'system', content: sys }].concat(kept);
+    const clamp = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
+    const body = {
+      model: CLOUD_MODEL,
+      messages,
+      stream: true,
+      max_tokens: Math.round(clamp(state.settings.max_tokens, 32, 2048, 1024)),
+      temperature: clamp(state.settings.temperature, 0, 2, 0.7),
+      top_p: clamp(state.settings.top_p, 0.1, 1, 0.9),
+    };
+    return { body, trimmed, chars: total };
+  }
+
+  function friendlyCloudError(e) {
+    const m = (e && e.message) || '';
+    if (/Failed to fetch|NetworkError|Load failed|network/i.test(m)) {
+      return 'Не удалось связаться с онлайн-демо (нет интернета или сервис недоступен). Попробуй ещё раз или подключи локальный сервер Minio 200K.';
+    }
+    return m || 'Ошибка соединения с онлайн-демо.';
+  }
+  function cloudHttpMessage(status) {
+    if (status === 413) return 'Слишком длинный запрос для онлайн-демо (лимит ≈16 000 символов). Сократи сообщение или подключи локальный сервер Minio 200K — там нативное окно 200K токенов.';
+    if (status === 429) return 'Онлайн-демо перегружено или исчерпан лимит запросов. Подожди минуту и попробуй снова или подключи локальный сервер Minio 200K.';
+    if (status === 401 || status === 403) return 'Онлайн-демо отклонило запрос (HTTP ' + status + '). Попробуй позже или подключи локальный сервер Minio 200K.';
+    if (status >= 500) return 'Онлайн-демо временно недоступно (HTTP ' + status + '). Попробуй позже или подключи локальный сервер Minio 200K.';
+    return 'Онлайн-демо ответило ошибкой HTTP ' + status + '. Попробуй ещё раз.';
+  }
+
+  async function runCloudStream(st) {
+    let payload;
+    try {
+      payload = buildCloudPayload(st);
+    } catch (e) {
+      onCloudValidationError(st, e.message || 'Некорректный запрос');
+      return;
+    }
+    if (payload.trimmed > 0 && !st.trimmedNotified) {
+      st.trimmedNotified = true;
+      toast('Демо-режим: самые старые сообщения не отправлены (лимит 16 000 символов). Для полного контекста подключи локальный сервер 200K.', true);
+    }
+    state.cloudChars = payload.chars;
+    renderContextMeter();
+
+    let res;
+    try {
+      res = await fetch(CLOUD_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+        body: JSON.stringify(payload.body),
+        signal: st.controller.signal,
+      });
+    } catch (e) {
+      if (isAbort(e, st)) { onAbort(st); return; }
+      onCloudError(st, friendlyCloudError(e));
+      return;
+    }
+    if (!res.ok) { onCloudError(st, cloudHttpMessage(res.status)); return; }
+
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (!ct.includes('text/event-stream')) {
+      let content = '';
+      try {
+        const raw = await res.text();
+        try {
+          const obj = JSON.parse(raw);
+          const ch = (obj.choices || [])[0];
+          content = (ch && ch.message && ch.message.content) || obj.text || '';
+        } catch (e) { content = raw; }
+      } catch (e) {
+        if (isAbort(e, st)) { onAbort(st); return; }
+        onCloudError(st, friendlyCloudError(e));
+        return;
+      }
+      if (state.stream !== st) return;
+      if (st.aborted) { onAbort(st); return; }
+      if (content) onDelta(st, String(content));
+      if (!st.text) { onCloudError(st, 'Онлайн-демо вернуло пустой ответ. Попробуй ещё раз или подключи локальный сервер 200K.'); return; }
+      onCloudDone(st);
+      return;
+    }
+
+    let buf = '', errText = '';
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let nl;
+        while ((nl = buf.indexOf('\n')) !== -1) {
+          const line = buf.slice(0, nl).replace(/\r$/, '');
+          buf = buf.slice(nl + 1);
+          const t = line.trim();
+          if (!t || !t.startsWith('data:')) continue;
+          const p = t.slice(5).trim();
+          if (!p || p === '[DONE]') continue;
+          let obj;
+          try { obj = JSON.parse(p); } catch (e) { continue; }
+          if (obj && obj.error) { errText = (obj.error && obj.error.message) || String(obj.error); continue; }
+          const ch = (obj.choices || [])[0];
+          if (!ch) continue;
+          const d = ch.delta || {};
+          if (typeof d.content === 'string' && d.content) onDelta(st, d.content);
+        }
+      }
+    } catch (e) {
+      if (isAbort(e, st)) { onAbort(st); return; }
+      onCloudError(st, friendlyCloudError(e));
+      return;
+    }
+    if (state.stream !== st) return;
+    if (st.aborted) { onAbort(st); return; }
+    if (errText) { onCloudError(st, 'Онлайн-демо: ' + errText); return; }
+    if (!st.text) { onCloudError(st, 'Онлайн-демо вернуло пустой ответ. Попробуй ещё раз или подключи локальный сервер 200K.'); return; }
+    onCloudDone(st);
+  }
+
+  function onCloudValidationError(st, msg) {
+    cancelRaf(st);
+    restoreSnapshot(st.ctx && st.ctx.snapshot);
+    finishStreamUI();
+    renderAll(false);
+    if (!(st.ctx && st.ctx.isRegenerate) && st.body && st.body.message && !els.input.value.trim()) {
+      els.input.value = st.body.message;
+      autoGrow();
+      updateSendState();
+    }
+    toast(msg, true);
+    focusInput();
+  }
+
+  function onCloudDone(st) {
+    cancelRaf(st);
+    clearPending();
+    state.messages.push({ role: 'assistant', text: st.text, time: nowSec() });
+    cloudCommit();
+    state.contextTokens = Math.round((state.cloudChars || 0) / 4);
+    finishStreamUI();
+    renderAll(true);
+    focusInput();
+  }
+
+  function onCloudError(st, msg) {
+    cancelRaf(st);
+    clearPending();
+    const text = st.text ? (st.text + '\n\n**Ошибка:** ' + msg) : ('Ошибка: ' + msg);
+    state.messages.push({ role: 'assistant', text, error: true, time: nowSec() });
+    cloudCommit();
+    finishStreamUI();
+    renderAll(true);
+    toast('Ошибка: ' + msg, true);
+    focusInput();
+  }
+
+  function onAbort(st) {
+    cancelRaf(st);
+    if (state.stream !== st) return; // уже обработано
+    clearPending();
+    const t = nowSec();
+    const text = st.text || '';
+    if (st.driver === 'cloud') {
+      if (text) state.messages.push({ role: 'assistant', text, time: t, stopped: true });
+      cloudCommit();
+      finishStreamUI();
+      renderAll(true);
+      toast(text ? 'Генерация остановлена — видимая часть сохранена' : 'Генерация остановлена');
+      focusInput();
+      return;
+    }
+    const cid = st.chatId || (st.meta && st.meta.chat_id) || state.activeId;
+    if (text) {
+      state.messages.push({ role: 'assistant', text, time: t, stopped: true, model: (st.meta && st.meta.model) || '', note: 'Генерация остановлена — видимая часть сохранена в чате.' });
+    }
+    const c = state.chats.find((x) => x.id === cid);
+    if (c) { c.updated_ts = Date.now() / 1000; c.count = state.messages.length; }
+    finishStreamUI();
+    renderAll(true);
+    toast(text ? 'Генерация остановлена — видимая часть сохранена' : 'Генерация остановлена');
+    focusInput();
+    if (cid) syncAfterStop(cid, 700, 0);
+  }
+
+  /* ------------------------------ settings modal ----------------------- */
+  function openModal(el) {
+    el.hidden = false;
+    setTimeout(() => {
+      const first = el.querySelector('input:not([disabled]), textarea:not([disabled]), button');
+      if (first) { try { first.focus({ preventScroll: true }); } catch (e) {} }
+    }, 40);
+  }
+  function closeModal(el) { el.hidden = true; }
+
+  function fillSettingsForm() {
+    const s = state.settings || {};
+    const cloud = state.driver === 'cloud';
+    const maxOut = cloud ? 2048 : Number((state.status && state.status.max_output) || 8192);
+    els.setTemp.value = s.temperature != null ? Math.round(Number(s.temperature) * 100) / 100 : 0.7;
+    els.setTopP.value = s.top_p != null ? Math.round(Number(s.top_p) * 100) / 100 : 0.9;
+    els.setTokens.value = s.max_tokens != null ? Math.round(Number(s.max_tokens)) : 1024;
+    els.setTokens.min = 32; els.setTokens.max = maxOut;
+    els.setSystem.value = s.system_prompt || '';
+    els.setSystem.placeholder = 'Например: Отвечай кратко и по делу, используй списки.';
+    els.setTemp.disabled = cloud; els.setTopP.disabled = cloud;
+    els.setTemp.title = cloud ? 'В онлайн-демо недоступно' : '';
+    els.setTopP.title = cloud ? 'В онлайн-демо недоступно' : '';
+    els.setTemp.closest('.field').style.opacity = cloud ? '0.6' : '';
+    els.setTopP.closest('.field').style.opacity = cloud ? '0.6' : '';
+    els.settingsSaveBtn.disabled = false;
+  }
+
+  function updateConnectionCard() {
+    if (!IS_SITE) { els.connectionCard.hidden = true; return; }
+    els.connectionCard.hidden = false;
+    const connected = state.driver === 'server' && !!state.serverBase;
+    els.connectionStatus.textContent = connected
+      ? ('Подключено: ' + state.serverBase)
+      : (state.lastConnectError ? 'Онлайн-демо · сервер не найден' : 'Онлайн-демо');
+    els.disconnectServerBtn.hidden = !connected;
+    els.connectServerBtn.disabled = !!state.connectBusy;
+    els.connectServerBtn.textContent = state.connectBusy ? 'Подключаюсь…' : (connected ? 'Переподключиться' : 'Подключиться');
+    if (document.activeElement !== els.serverUrl) {
+      let saved = '';
+      try { saved = localStorage.getItem(KV.serverUrl) || ''; } catch (e) {}
+      els.serverUrl.value = connected ? state.serverBase : (saved || 'http://127.0.0.1:8080');
+    }
+  }
+
+  function openSettings() {
+    fillSettingsForm();
+    if (IS_SITE) {
+      updateConnectionCard();
+      let saved = '';
+      try { saved = localStorage.getItem(KV.serverUrl) || ''; } catch (e) {}
+      els.serverUrl.value = state.driver === 'server' && state.serverBase ? state.serverBase : (saved || 'http://127.0.0.1:8080');
+    }
+    renderContextMeter();
+    openModal(els.settingsModal);
+  }
+
+  async function saveSettings(ev) {
+    ev.preventDefault();
+    const cloud = state.driver === 'cloud';
+    const num = (v) => Number(String(v == null ? '' : v).trim().replace(',', '.'));
+    const temp = num(els.setTemp.value), topP = num(els.setTopP.value), tokens = num(els.setTokens.value);
+    const system = String(els.setSystem.value || '').trim().slice(0, 4000);
+    const maxOut = cloud ? 2048 : Number((state.status && state.status.max_output) || 8192);
+    if (!Number.isFinite(tokens) || tokens < 32 || tokens > maxOut) {
+      toast('Макс. токенов ответа: число от 32 до ' + maxOut, true); return;
+    }
+    if (!cloud) {
+      if (!Number.isFinite(temp) || temp < 0 || temp > 2) { toast('Температура должна быть от 0 до 2', true); return; }
+      if (!Number.isFinite(topP) || topP < 0.1 || topP > 1) { toast('Top-p должен быть от 0.1 до 1', true); return; }
+    }
+    els.settingsSaveBtn.disabled = true;
+    try {
+      if (cloud) {
+        const next = {
+          temperature: Number.isFinite(Number(state.settings.temperature)) ? Number(state.settings.temperature) : 0.7,
+          top_p: Number.isFinite(Number(state.settings.top_p)) ? Number(state.settings.top_p) : 0.9,
+          max_tokens: Math.round(tokens), system_prompt: system,
+        };
+        state.settings = next;
+        saveCloudSettings(next);
+        state.status = cloudStatus();
+        closeModal(els.settingsModal);
+        toast('Настройки сохранены (онлайн-демо)');
+      } else {
+        const body = {
+          temperature: Math.round(temp * 1000) / 1000,
+          top_p: Math.round(topP * 1000) / 1000,
+          max_tokens: Math.round(tokens),
+          system_prompt: system,
+        };
+        await saveServerSettings(body);
+        closeModal(els.settingsModal);
+        toast('Настройки сохранены');
+      }
+      setContextFromMessages();
+      renderContextMeter();
+      renderStatus();
+      updateSendState();
+    } catch (e) {
+      toast('Не удалось сохранить настройки: ' + e.message, true);
+    } finally {
+      els.settingsSaveBtn.disabled = false;
+    }
+  }
+
+  async function retryBackend() {
+    if (state.retryBusy) return;
+    state.retryBusy = true;
+    renderStatus();
+    try {
+      const st = await serverApi('/api/backend/retry', { method: 'POST', body: {} });
+      applyServerStatus(st);
+      if (st && st.ready) { toast('Модель запущена'); focusInput(); }
+      else if (!state.pollTimer) startPolling();
+    } catch (e) {
+      toast('Не удалось перезапустить модель: ' + e.message, true);
+    } finally {
+      state.retryBusy = false;
+      renderStatus();
+    }
+  }
+
+  /* ------------------------------ connection --------------------------- */
+  async function tryConnect(base, sid, timeoutMs) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, timeoutMs || 8000);
+    try {
+      const headers = { Accept: 'application/json' };
+      if (sid) headers['X-Minio-Session'] = sid;
+      const res = await fetch(base + '/api/status', { method: 'GET', headers, signal: ctrl.signal, cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      if (!data || typeof data !== 'object' || !('ready' in data)) throw new Error('Это не сервер Minio AI');
+      const hs = res.headers.get('X-Minio-Session');
+      return { data, sid: (hs && /^[a-f0-9]{32}$/.test(hs)) ? hs : sid };
+    } finally { clearTimeout(timer); }
+  }
+
+  async function loadServerSession(firstStatus) {
+    stopPolling();
+    state.ready = false;
+    const st = firstStatus || await serverApi('/api/status');
+    applyServerStatus(st);
+    const chatsData = await serverApi('/api/chats');
+    state.chats = Array.isArray(chatsData && chatsData.chats) ? chatsData.chats : [];
+    const active = chatsData && chatsData.active && state.chats.some((c) => c.id === chatsData.active) ? chatsData.active : null;
+    state.activeId = active;
+    state.messages = [];
+    if (active) {
+      try {
+        const sel = await serverApi('/api/chats/' + encodeURIComponent(active) + '/select', { method: 'POST', body: {} });
+        applyServerState(sel);
+        if (sel && sel.status) applyServerStatus(sel.status);
+      } catch (e) { state.activeId = null; state.messages = []; }
+    }
+    expandedUsers.clear();
+    renderAll(false);
+    if (state.messages.length) els.chatScroll.scrollTop = els.chatScroll.scrollHeight;
+    if (state.ready) focusInput();
+  }
+
+  async function connectServer(rawUrl, silent) {
+    const base = normalizeServerBase(rawUrl);
+    if (!base) {
+      if (!silent) toast('Некорректный адрес сервера. Пример: http://127.0.0.1:8080', true);
+      return false;
+    }
+    let savedSid = '';
+    try { savedSid = localStorage.getItem(KV.serverSid) || ''; } catch (e) {}
+    if (!/^[a-f0-9]{32}$/.test(savedSid)) savedSid = '';
+    state.connectBusy = true;
+    if (!silent) updateConnectionCard();
+    try {
+      const { data, sid } = await tryConnect(base, savedSid, 8000);
+      state.serverBase = base;
+      state.serverSid = sid || '';
+      state.driver = 'server';
+      state.lastConnectError = '';
+      try {
+        localStorage.setItem(KV.serverUrl, base);
+        if (sid) localStorage.setItem(KV.serverSid, sid);
+      } catch (e) {}
+      await loadServerSession(data);
+      if (!silent) {
+        closeModal(els.settingsModal);
+        toast('Подключено к локальному серверу Minio — нативное внимание 200K');
+        focusInput();
+      }
+      return true;
+    } catch (e) {
+      state.lastConnectError = (e && e.name === 'AbortError') ? 'сервер не отвечает' : ((e && e.message) || 'нет связи');
+      if (!silent) {
+        toast('Не удалось подключиться к ' + base + '. Проверь, что MinioWeb.exe запущен на компьютере, и адрес верный.', true);
+      }
+      return false;
+    } finally {
+      state.connectBusy = false;
+      if (!silent && IS_SITE) updateConnectionCard();
+    }
+  }
+
+  function initCloud() {
+    if (els.imageModal) closeModal(els.imageModal);
+    stopImagePoll();
+    state.imageLast = null; state.imageJob = null; state.imageStatus = null; state.imageStarting = false;
+    state.driver = 'cloud';
+    state.serverBase = ''; state.serverSid = '';
+    stopPolling();
+    state.cloudStore = loadCloudStore();
+    state.settings = loadCloudSettings();
+    state.chats = cloudChatsList(state.cloudStore);
+    const active = state.cloudStore.active && state.cloudStore.chats[state.cloudStore.active] ? state.cloudStore.active : null;
+    state.activeId = active;
+    state.messages = active ? state.cloudStore.chats[active].messages.map((m) => Object.assign({}, m)) : [];
+    expandedUsers.clear();
+    state.status = cloudStatus();
+    state.ready = true;
+    if (IS_SITE) updateConnectionCard();
+    renderAll(false);
+    if (state.messages.length) els.chatScroll.scrollTop = els.chatScroll.scrollHeight;
+    focusInput();
+  }
+
+  function disconnectServer() {
+    if (state.busy) { toast('Сначала дождись окончания ответа или останови генерацию', true); return; }
+    try { localStorage.removeItem(KV.serverUrl); localStorage.removeItem(KV.serverSid); } catch (e) {}
+    state.lastConnectError = '';
+    closeModal(els.settingsModal);
+    initCloud();
+    toast('Отключено от локального сервера — снова онлайн-демо');
+  }
+
+  async function initServer() {
+    state.driver = 'server';
+    try {
+      await loadServerSession();
+    } catch (e) {
+      state.ready = false;
+      state.status = {
+        state: 'error', ready: false, progress: '', error: (e && e.message) || 'Нет связи с сервером',
+        version: '2.2.0', codename: 'Жёлтое солнце', settings: state.settings,
+      };
+      renderAll(false);
+      toast('Не удалось связаться с сервером Minio AI: ' + ((e && e.message) || 'ошибка'), true);
+    }
+  }
+
+  /* ------------------------------ image generator ---------------------- */
+  const IMAGE_SUB_DEFAULT = 'Anima Turbo v1.2b · только безопасные (SFW) изображения · 768×768 ≈ 1–1,5 мин, 1024×1024 ≈ 2–2,5 мин';
+  const IMAGE_STAGES = {
+    loading: 'Запускаю Anima Turbo…', sampling: 'Рисую…', vae: 'Декодирую изображение…',
+    cancelling: 'Останавливаю…', done: 'Готово', cancelled: 'Отменено', error: 'Ошибка генерации',
+  };
+
+  function stopImagePoll() { if (state.imagePoll) { clearTimeout(state.imagePoll); state.imagePoll = null; } }
+  function imageShowError(msg) {
+    if (!els.imageError) return;
+    els.imageError.textContent = msg || '';
+    els.imageError.hidden = !msg;
+  }
+  function applyImageStatus(st) {
+    if (!st || !els.imageModal) return;
+    state.imageStatus = st;
+    if (Array.isArray(st.sizes)) {
+      for (const s of st.sizes) {
+        const opt = els.imageSize.querySelector('option[value="' + s.size + '"]');
+        if (opt && s.label) opt.textContent = s.label;
+      }
+    }
+    const busy = !!st.busy;
+    els.imageGenBtn.disabled = busy || state.imageStarting;
+    els.imageGenBtn.textContent = busy ? 'Идёт генерация…' : 'Создать картинку';
+    if (busy) {
+      els.imageProgress.hidden = false;
+      els.imageStage.textContent = (st.stage === 'sampling' && st.progress) ? st.progress : (IMAGE_STAGES[st.stage] || 'Рисую…');
+      const pct = Math.max(0, Math.min(100, Number(st.percent) || 0));
+      els.imagePercent.textContent = pct + '%';
+      els.imageBarWrap.classList.remove('indeterminate');
+      els.imageBar.style.width = pct + '%';
+      const cancelling = st.stage === 'cancelling';
+      els.imageCancelBtn.disabled = cancelling;
+      els.imageCancelBtn.hidden = cancelling;
+      els.imageNote.textContent = 'Идёт генерация. Чат продолжает работать, но отвечает медленнее: Qwen3.5 и Anima Turbo делят видеокарту 4 ГБ.';
+    } else {
+      els.imageProgress.hidden = true;
+    }
+  }
+
+  function imageShowResult(res, note) {
+    if (!res || !res.image || !els.imageResult) return;
+    state.imageLast = res;
+    const m = res.meta || {};
+    els.imageOut.src = res.image;
+    els.imageMeta.textContent = (m.width || '—') + '×' + (m.height || '—') +
+      ' · шагов: ' + (m.steps != null ? m.steps : '—') +
+      ' · seed: ' + (m.seed != null ? m.seed : '—') +
+      (m.elapsed ? ' · ' + m.elapsed + ' с' : '') +
+      ' · ' + (m.model || 'Anima Turbo') + (note ? ' · ' + note : '');
+    els.imageDownload.href = res.image;
+    els.imageDownload.download = 'minio-anima-' + (m.seed != null ? m.seed : 'image') + '.png';
+    els.imageResult.hidden = false;
+    try { els.imageResult.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {}
+  }
+
+  function scheduleImagePoll() {
+    stopImagePoll();
+    state.imagePoll = setTimeout(async () => {
+      state.imagePoll = null;
+      let st = null;
+      try { st = await refreshImageStatus(false); } catch (e) { st = null; }
+      if (st && st.busy) { scheduleImagePoll(); return; }
+      // Если статус временно не получен, а генерация на сервере могла идти — ещё одна попытка.
+      if (!st && state.imageJob) scheduleImagePoll();
+    }, 900);
+  }
+
+  async function refreshImageStatus(showErrors) {
+    if (state.driver !== 'server') return null;
+    let st;
+    try { st = await serverApi('/api/image/status'); }
+    catch (e) {
+      if (showErrors) imageShowError('Не удалось получить статус генератора: ' + e.message);
+      return null;
+    }
+    if (state.driver !== 'server') return null;
+    applyImageStatus(st);
+    if (st.busy) {
+      if (!state.imageJob && st.job_id) state.imageJob = st.job_id;
+      imageShowError('');
+      if (els.imageSub) els.imageSub.textContent = IMAGE_SUB_DEFAULT;
+      return st;
+    }
+    const res = st.result;
+    const wantId = state.imageJob;
+    const active = state.imageStatus || st;
+    if (res && res.image && (!wantId || res.job_id === wantId)) {
+      if (!state.imageLast || state.imageLast.job_id !== res.job_id) imageShowResult(res);
+      if (wantId === res.job_id) state.imageJob = null;
+      imageShowError('');
+      if (els.imageSub) els.imageSub.textContent = IMAGE_SUB_DEFAULT;
+    } else if (wantId && st.job_id === null) {
+      state.imageJob = null;
+      if (st.stage === 'cancelled') {
+        imageShowError('');
+        toast('Генерация отменена');
+        if (els.imageResult) els.imageResult.hidden = !state.imageLast;
+      } else if (st.error) {
+        imageShowError(st.error);
+        if (els.imageResult) els.imageResult.hidden = !state.imageLast;
+      }
+      if (els.imageSub) els.imageSub.textContent = IMAGE_SUB_DEFAULT;
+    } else if (state.imageLast) {
+      imageShowResult(state.imageLast);
+    }
+    if (els.imageProgress) els.imageProgress.hidden = true;
+    updateImageEntry();
+    return st;
+  }
+
+  function openImageModal() {
+    const info = state.status && state.status.image;
+    if (state.driver !== 'server' || !(info && info.available)) {
+      toast('Генератор картинок доступен в локальной версии Minio AI — запусти MinioWeb.exe на этом компьютере', true);
+      return;
+    }
+    imageShowError('');
+    els.imageSub.textContent = IMAGE_SUB_DEFAULT;
+    if (state.imageLast && !(state.imageStatus && state.imageStatus.busy)) imageShowResult(state.imageLast, 'сохранено в этой вкладке');
+    else if (els.imageResult) els.imageResult.hidden = true;
+    openModal(els.imageModal);
+    setTimeout(() => { try { els.imagePrompt.focus({ preventScroll: true }); } catch (e) {} }, 80);
+    refreshImageStatus(false).then((st) => { if (st && st.busy) scheduleImagePoll(); });
+  }
+
+  async function startImageGenerate() {
+    if (state.imageStarting) return;
+    const prompt = String(els.imagePrompt.value || '').trim();
+    if (prompt.length < 3) {
+      imageShowError('Опиши, что нарисовать (минимум 3 символа).');
+      toast('Опиши, что нарисовать', true);
+      try { els.imagePrompt.focus(); } catch (e) {}
+      return;
+    }
+    if (state.imageStatus && state.imageStatus.busy) { toast('Уже идёт генерация — дождись окончания', true); return; }
+    const size = Number(els.imageSize.value) || 1024;
+    let steps = Number(els.imageSteps.value);
+    if (!Number.isFinite(steps)) steps = 8;
+    steps = Math.round(Math.min(14, Math.max(6, steps)));
+    els.imageSteps.value = steps;
+    let seed = Number(els.imageSeed.value);
+    if (!Number.isFinite(seed) || seed < 0) seed = -1; else seed = Math.floor(seed);
+
+    state.imageStarting = true;
+    imageShowError('');
+    els.imageGenBtn.disabled = true;
+    els.imageGenBtn.textContent = 'Запускаю…';
+    if (els.imageResult) els.imageResult.hidden = true;
+    try {
+      const data = await serverApi('/api/image/generate', { method: 'POST', body: { prompt, size, steps, seed } });
+      state.imageJob = data.job_id || null;
+      state.imageLast = null;
+      state.imageStarting = false;
+      applyImageStatus(data.status || { busy: true, stage: 'loading', percent: 2, sizes: [] });
+      if (els.imageProgress) els.imageProgress.hidden = false;
+      scheduleImagePoll();
+    } catch (e) {
+      state.imageStarting = false;
+      els.imageGenBtn.disabled = false;
+      els.imageGenBtn.textContent = 'Создать картинку';
+      imageShowError(e.message || 'Не удалось запустить генерацию');
+      if (els.imageResult) els.imageResult.hidden = !state.imageLast;
+      toast('Ошибка: ' + (e.message || 'не удалось запустить генерацию'), true);
+    }
+  }
+
+  async function cancelImageGenerate() {
+    if (!state.imageStatus || !state.imageStatus.busy) return;
+    els.imageCancelBtn.disabled = true;
+    try {
+      const data = await serverApi('/api/image/cancel', { method: 'POST', body: {} });
+      if (data && data.status) applyImageStatus(data.status);
+    } catch (e) {
+      els.imageCancelBtn.disabled = false;
+      toast('Не удалось остановить генерацию: ' + e.message, true);
+    }
+  }
+
+  function imageAgain() {
+    const m = state.imageLast && state.imageLast.meta;
+    if (!m) return;
+    els.imagePrompt.value = m.prompt || '';
+    els.imageSize.value = String(m.width || 1024);
+    els.imageSteps.value = m.steps || 8;
+    els.imageSeed.value = '-1';
+    startImageGenerate();
+  }
+
+  /* ------------------------------ updates ------------------------------ */
+  let updateBusy = false;
+  let swReg = null, swWaiting = null, swRefreshing = false, updateKind = 'server';
+
+  function showUpdateBar(text, kind) {
+    updateKind = kind || 'server';
+    els.updateText.textContent = text;
+    els.updateReloadBtn.textContent = updateKind === 'sw' ? 'Обновить' : 'Обновить страницу';
+    els.updateBar.hidden = false;
+  }
+
+  async function checkUpdates(manual) {
+    if (state.driver !== 'server') {
+      if (manual) toast('Онлайн-демо обновляется автоматически. Для локальной версии 200K запусти MinioUpdate.bat.');
+      return;
+    }
+    if (updateBusy) return;
+    updateBusy = true;
+    if (els.checkUpdateBtn) { els.checkUpdateBtn.disabled = true; els.checkUpdateBtn.textContent = 'Проверяю…'; }
+    try {
+      const info = await serverApi('/api/update/check');
+      if (info && info.update_available) {
+        const sha = info.latest_commit ? ' (' + info.latest_commit + ')' : '';
+        const msg = info.latest_message ? ': ' + info.latest_message : '';
+        showUpdateBar('Доступно обновление Minio AI' + sha + msg + '. Запусти MinioUpdate.bat — он обновит файлы и сохранит чаты, память, настройки и модели. Затем обнови страницу.', 'server');
+      } else if (info && info.error) {
+        if (manual) toast('Не удалось проверить обновления: ' + info.error, true);
+      } else if (manual) {
+        toast('У тебя уже последняя версия Minio AI' + (info && info.version ? ' (v' + info.version + ')' : ''));
+      }
+    } catch (e) {
+      if (manual) toast('Не удалось проверить обновления: ' + e.message, true);
+    } finally {
+      updateBusy = false;
+      if (els.checkUpdateBtn) { els.checkUpdateBtn.disabled = false; els.checkUpdateBtn.textContent = 'Проверить обновление'; }
+    }
+  }
+
+  function registerSW() {
+    if (!('serviceWorker' in navigator)) return;
+    if (!/^https?:$/.test(location.protocol)) return;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (swRefreshing) { swRefreshing = false; window.location.reload(); }
+    });
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').then((reg) => {
+        swReg = reg;
+        if (reg.waiting) { swWaiting = reg.waiting; showUpdateBar('Доступно обновление сайта Minio AI. Нажми «Обновить», чтобы загрузить новую версию.', 'sw'); }
+        reg.addEventListener('updatefound', () => {
+          const nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener('statechange', () => {
+            if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+              swWaiting = nw;
+              showUpdateBar('Доступно обновление сайта Minio AI. Нажми «Обновить», чтобы загрузить новую версию.', 'sw');
+            }
+          });
+        });
+      }).catch(() => { /* SW не критичен */ });
+    });
+  }
+
+  function onUpdateReload() {
+    if (updateKind === 'sw' && swWaiting) {
+      swRefreshing = true;
+      try { swWaiting.postMessage({ type: 'SKIP_WAITING' }); } catch (e) {}
+      setTimeout(() => { if (swRefreshing) window.location.reload(); }, 1600);
+      return;
+    }
+    window.location.reload();
+  }
+
+  /* ------------------------------ events ------------------------------- */
+  function bindEvents() {
+    els.menuBtn.addEventListener('click', toggleSidebar);
+    els.sidebarClose.addEventListener('click', () => {
+      if (isMobile()) { closeMobileSidebar(); return; }
+      els.app.classList.add('sidebar-collapsed');
+      try { localStorage.setItem(KV.sidebar, '1'); } catch (e) {}
+    });
+    els.sidebarBackdrop.addEventListener('click', closeMobileSidebar);
+    window.addEventListener('resize', () => { if (!isMobile()) closeMobileSidebar(); });
+
+    els.brandHome.addEventListener('click', (ev) => { ev.preventDefault(); newChat(); });
+    els.clearBtn.addEventListener('click', newChat);
+
+    els.settingsBtn.addEventListener('click', openSettings);
+    els.settingsBtnTop.addEventListener('click', openSettings);
+    els.contextBtn.addEventListener('click', openSettings);
+    els.contextChip.addEventListener('click', openSettings);
+    els.serverBtn.addEventListener('click', () => {
+      openSettings();
+      if (IS_SITE) setTimeout(() => { try { els.serverUrl.focus(); els.serverUrl.select(); } catch (e) {} }, 80);
+    });
+    els.connectBtn.addEventListener('click', () => {
+      openSettings();
+      setTimeout(() => { try { els.serverUrl.focus(); els.serverUrl.select(); } catch (e) {} }, 80);
+    });
+    els.themeBtn.addEventListener('click', toggleTheme);
+
+    document.querySelectorAll('[data-close]').forEach((b) => {
+      b.addEventListener('click', () => { const el = $(b.dataset.close); if (el) closeModal(el); });
+    });
+    els.settingsModal.addEventListener('mousedown', (ev) => { if (ev.target === els.settingsModal) closeModal(els.settingsModal); });
+
+    els.settingsForm.addEventListener('submit', saveSettings);
+    els.checkUpdateBtn.addEventListener('click', () => checkUpdates(true));
+    els.connectServerBtn.addEventListener('click', () => { connectServer(els.serverUrl.value, false); });
+    els.disconnectServerBtn.addEventListener('click', disconnectServer);
+    els.serverUrl.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); connectServer(els.serverUrl.value, false); } });
+    els.retryBtn.addEventListener('click', retryBackend);
+
+    if (els.imageBtn) els.imageBtn.addEventListener('click', () => { closeMobileSidebar(); openImageModal(); });
+    if (els.imageGenBtn) els.imageGenBtn.addEventListener('click', startImageGenerate);
+    if (els.imageCancelBtn) els.imageCancelBtn.addEventListener('click', cancelImageGenerate);
+    if (els.imageAgainBtn) els.imageAgainBtn.addEventListener('click', imageAgain);
+    if (els.imageChips) els.imageChips.addEventListener('click', (ev) => {
+      const b = ev.target.closest('.image-chip');
+      if (!b) return;
+      els.imagePrompt.value = b.dataset.imgPrompt || '';
+      imageShowError('');
+      try { els.imagePrompt.focus(); } catch (e) {}
+    });
+    if (els.imagePrompt) els.imagePrompt.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); startImageGenerate(); }
+    });
+    if (els.imageModal) els.imageModal.addEventListener('mousedown', (ev) => { if (ev.target === els.imageModal) closeModal(els.imageModal); });
+
+    els.updateCloseBtn.addEventListener('click', () => { els.updateBar.hidden = true; });
+    els.updateReloadBtn.addEventListener('click', onUpdateReload);
+
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Escape') return;
+      if (els.imageModal && !els.imageModal.hidden) { closeModal(els.imageModal); return; }
+      if (!els.settingsModal.hidden) { closeModal(els.settingsModal); return; }
+      if (els.app.classList.contains('sidebar-open')) closeMobileSidebar();
+    });
+
+    els.suggestions.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('.suggestion');
+      if (!btn || state.busy || !isReady()) return;
+      const prompt = btn.dataset.prompt || '';
+      if (!prompt) return;
+      els.input.value = prompt;
+      autoGrow();
+      updateSendState();
+      sendMessage();
+    });
+
+    els.input.addEventListener('input', () => { autoGrow(); updateSendState(); });
+    els.input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing && ev.keyCode !== 229) {
+        if (state.busy) return; // пока идёт ответ, Enter = перенос строки для следующего сообщения
+        ev.preventDefault();
+        if (els.input.value.trim()) sendMessage();
+      }
+    });
+    els.composer.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      if (state.busy) stopStreaming();
+      else sendMessage();
+    });
+  }
+
+  /* ------------------------------ init --------------------------------- */
+  async function init() {
+    let savedTheme = 'dark';
+    try { savedTheme = localStorage.getItem(KV.theme) || 'dark'; } catch (e) {}
+    applyTheme(savedTheme);
+    try {
+      if (localStorage.getItem(KV.sidebar) === '1' && !isMobile()) els.app.classList.add('sidebar-collapsed');
+    } catch (e) {}
+
+    bindEvents();
+    autoGrow();
+    updateSendState();
+
+    if (IS_SITE) {
+      registerSW();
+      let saved = '';
+      try { saved = localStorage.getItem(KV.serverUrl) || ''; } catch (e) {}
+      let started = false;
+      if (saved) started = await connectServer(saved, true);
+      if (!started) initCloud();
+    } else {
+      await initServer();
+      if (state.status && !state.status.public && state.ready) setTimeout(() => checkUpdates(false), 3000);
+    }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();

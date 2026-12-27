@@ -1,13 +1,13 @@
 /* Minio AI — service worker публичного сайта (GitHub Pages).
  * Обновляет оболочку приложения (HTML/CSS/JS) без потери localStorage:
- * чаты, архив, настройки и тема остаются в браузере.
- * Тяжёлые файлы (модель, onnxruntime, словарь) кладутся в отдельный
- * постоянный кеш и переживают обновления версий.
+ * чаты, настройки и тема остаются в браузере.
+ * Тяжёлая браузерная модель 88M (ONNX) больше не используется: сайт 2.2 —
+ * это лёгкий интерфейс в духе DeepSeek/ChatGPT, который работает с
+ * онлайн-демо (≈4K токенов) или с локальным сервером Minio (нативные 200K).
  */
-const VERSION = '2.1.0';
+const VERSION = '2.2.0';
 const CACHE_REV = '2';
 const APP_CACHE = 'minio-site-' + VERSION + '-r' + CACHE_REV;
-const RUNTIME_CACHE = 'minio-site-runtime';
 const CORE = [
   './',
   './index.html',
@@ -32,7 +32,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
     await Promise.all(keys
-      .filter((key) => key.startsWith('minio-site-') && key !== APP_CACHE && key !== RUNTIME_CACHE)
+      .filter((key) => key.startsWith('minio-site-') && key !== APP_CACHE)
       .map((key) => caches.delete(key)));
     if (self.registration.navigationPreload) {
       try { await self.registration.navigationPreload.disable(); } catch (e) { /* ignore */ }
@@ -44,11 +44,6 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
-
-function isHeavyAsset(url) {
-  const p = url.pathname;
-  return p.includes('/model/') || p.includes('/vendor/') || p.endsWith('/vocab.json') || p.endsWith('.onnx') || p.endsWith('.wasm');
-}
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
@@ -75,25 +70,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Модель, ORT/WASM и словарь: cache-first в постоянном runtime-кеше.
-  if (isHeavyAsset(url)) {
-    event.respondWith((async () => {
-      const cached = await caches.match(req);
-      if (cached) return cached;
-      const resp = await fetch(req);
-      if (resp && resp.ok) {
-        const cache = await caches.open(RUNTIME_CACHE);
-        cache.put(req, resp.clone()).catch(() => {});
-      }
-      return resp;
-    })());
-    return;
-  }
-
   // Оболочка приложения: stale-while-revalidate.
   // Важно: event.waitUntil нельзя вызывать после await — только respondWith.
   event.respondWith((async () => {
-    const cached = await caches.match(req);
+    const cached = await caches.match(req, { ignoreSearch: req.destination === 'script' || req.destination === 'style' });
     const network = fetch(req).then((resp) => {
       if (resp && resp.ok) {
         const copy = resp.clone();

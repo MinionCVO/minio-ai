@@ -6,6 +6,8 @@ data/
 out/
 out_chat*/
 out_images/
+runtime/
+legacy_minio_88m/
 __pycache__/
 *.pyc
 *.pyo

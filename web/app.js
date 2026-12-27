@@ -1,267 +1,159 @@
-/* Minio AI Web — клиентская логика (JavaScript, без внешних библиотек). */
+/* Minio AI 2.2 «Жёлтое солнце» — единый клиент для локального сервера (app)
+ * и статического сайта GitHub Pages (site). Без внешних библиотек. */
 (() => {
   'use strict';
 
-  /* ------------------------------ helpers ------------------------------ */
+  const IS_SITE = window.MINIO_BUILD === 'site';
+
   const $ = (id) => document.getElementById(id);
 
   const SVG = {
-    spark: '<svg viewBox="0 0 24 24"><path d="M12 3c.7 4.6 2.4 6.6 8 9-5.6 2.4-7.3 4.4-8 9-.7-4.6-2.4-6.6-8-9 5.6-2.4 7.3-4.4 8-9z"/></svg>',
-    chat: '<svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H5l-2 2V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/></svg>',
-    trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>',
-    copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
-    check: '<svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg>',
-    search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.2-4.2"/></svg>',
+    chat: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H5l-2 2V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>',
+    pencil: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l11-11-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
+    copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"/></svg>',
+    regen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>',
+    send: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
   };
 
   const els = {
-    app: $('app'),
-    sidebar: $('sidebar'),
-    sidebarBackdrop: $('sidebarBackdrop'),
-    menuBtn: $('menuBtn'),
-    sidebarClose: $('sidebarClose'),
-    brandHome: $('brandHome'),
-    newChatBtn: $('newChatBtn'),
-    chatList: $('chatList'),
-    memoryBtn: $('memoryBtn'),
-    memorySummary: $('memorySummary'),
-    settingsBtn: $('settingsBtn'),
-    themeBtn: $('themeBtn'),
-    themeLabel: $('themeLabel'),
-    profileAvatar: $('profileAvatar'),
-    profileName: $('profileName'),
-    profileModel: $('profileModel'),
-    modelPill: $('modelPill'),
-    modelName: $('modelName'),
-    deviceBadge: $('deviceBadge'),
-    statusDot: $('statusDot'),
-    loraBadge: $('loraBadge'),
-    archiveBadge: $('archiveBadge'),
-    settingsBtnTop: $('settingsBtnTop'),
-    themeBtnTop: $('themeBtnTop'),
-    chatScroll: $('chatScroll'),
-    welcome: $('welcome'),
-    suggestions: $('suggestions'),
-    messages: $('messages'),
-    composer: $('composer'),
-    attachPreview: $('attachPreview'),
-    attachThumb: $('attachThumb'),
-    attachName: $('attachName'),
-    attachRemove: $('attachRemove'),
-    attachBtn: $('attachBtn'),
-    fileInput: $('fileInput'),
-    input: $('input'),
-    sendBtn: $('sendBtn'),
-    modeChips: $('modeChips'),
-    settingsModal: $('settingsModal'),
-    settingsForm: $('settingsForm'),
-    setTokens: $('setTokens'),
-    setTemp: $('setTemp'),
-    setTopk: $('setTopk'),
-    setCtx: $('setCtx'),
-    setSeed: $('setSeed'),
-    infoModel: $('infoModel'),
-    infoParams: $('infoParams'),
-    infoDevice: $('infoDevice'),
-    infoBlock: $('infoBlock'),
-    infoArchive: $('infoArchive'),
-    infoVersion: $('infoVersion'),
-    updateCheckBtn: $('updateCheckBtn'),
-    updateBar: $('updateBar'),
-    updateText: $('updateText'),
-    updateReloadBtn: $('updateReloadBtn'),
-    updateCloseBtn: $('updateCloseBtn'),
-    memoryModal: $('memoryModal'),
-    memoryName: $('memoryName'),
-    memoryFacts: $('memoryFacts'),
-    clearMemoryBtn: $('clearMemoryBtn'),
+    app: $('app'), sidebar: $('sidebar'), sidebarBackdrop: $('sidebarBackdrop'),
+    menuBtn: $('menuBtn'), sidebarClose: $('sidebarClose'), brandHome: $('brandHome'),
+    clearBtn: $('clearBtn'), chatList: $('chatList'),
+    contextBtn: $('contextBtn'), contextCardTitle: $('contextCardTitle'), sidebarContext: $('sidebarContext'),
+    settingsBtn: $('settingsBtn'), connectBtn: $('connectBtn'), themeBtn: $('themeBtn'), themeLabel: $('themeLabel'),
+    profileName: $('profileName'), versionSide: $('versionSide'),
+    modelBadge: $('modelBadge'), modelBadgeText: $('modelBadgeText'), contextChip: $('contextChip'),
+    serverBtn: $('serverBtn'), settingsBtnTop: $('settingsBtnTop'),
+    chatScroll: $('chatScroll'), welcome: $('welcome'), welcomeTitle: $('welcomeTitle'), welcomeSub: $('welcomeSub'),
+    suggestions: $('suggestions'), welcomeNote: $('welcomeNote'),
+    loadPanel: $('loadPanel'), loadLabel: $('loadLabel'), loadPct: $('loadPct'), progress: $('progress'),
+    progressBar: $('progressBar'), loadNote: $('loadNote'), retryBtn: $('retryBtn'),
+    messages: $('messages'), composer: $('composer'), input: $('input'), sendBtn: $('sendBtn'),
+    composerChip: $('composerChip'), composerHint: $('composerHint'),
+    settingsModal: $('settingsModal'), settingsSub: $('settingsSub'), infoModel: $('infoModel'),
+    infoDevice: $('infoDevice'), infoContext: $('infoContext'), infoVersion: $('infoVersion'),
+    contextCardHead: $('contextCardHead'), contextCounter: $('contextCounter'), contextBar: $('contextBar'),
+    contextNote: $('contextNote'), contextStatsChat: $('contextStatsChat'), contextStatsFree: $('contextStatsFree'),
+    connectionCard: $('connectionCard'), connectionStatus: $('connectionStatus'), serverUrl: $('serverUrl'),
+    connectServerBtn: $('connectServerBtn'), disconnectServerBtn: $('disconnectServerBtn'),
+    settingsForm: $('settingsForm'), setTemp: $('setTemp'), setTopP: $('setTopP'), setTokens: $('setTokens'),
+    setSystem: $('setSystem'), checkUpdateBtn: $('checkUpdateBtn'), settingsSaveBtn: $('settingsSaveBtn'),
+    updateBar: $('updateBar'), updateText: $('updateText'), updateReloadBtn: $('updateReloadBtn'), updateCloseBtn: $('updateCloseBtn'),
+    imageBtn: $('imageBtn'), imageModal: $('imageModal'), imageSub: $('imageSub'), imagePrompt: $('imagePrompt'),
+    imageChips: $('imageChips'), imageSize: $('imageSize'), imageSteps: $('imageSteps'), imageSeed: $('imageSeed'),
+    imageProgress: $('imageProgress'), imageStage: $('imageStage'), imagePercent: $('imagePercent'),
+    imageBar: $('imageBar'), imageBarWrap: $('imageBarWrap'), imageNote: $('imageNote'), imageCancelBtn: $('imageCancelBtn'),
+    imageError: $('imageError'), imageResult: $('imageResult'), imageOut: $('imageOut'), imageMeta: $('imageMeta'),
+    imageDownload: $('imageDownload'), imageAgainBtn: $('imageAgainBtn'), imageGenBtn: $('imageGenBtn'),
     toast: $('toast'),
   };
 
-  const state = {
-    chats: [],
-    activeId: null,
-    messages: [],
-    status: null,
-    busy: false,
-    typing: null,
-    attached: null, // { name, dataUrl, data }
-    mode: localStorage.getItem('minio.mode') || '',
-    images: new Map(), // превью фото в памяти: key -> dataURL
+  const DEFAULT_SYSTEM_PROMPT = 'Ты — Minio AI, дружелюбный и честный помощник. Отвечай на языке пользователя, понятно и по делу. Если не уверен в факте — честно скажи об этом, не выдумывай. Оформляй ответ аккуратно: markdown, списки, короткие абзацы и блоки кода, где уместно.';
+  const CLOUD_URL = 'https://text.pollinations.ai/openai';
+  const CLOUD_MODEL = 'openai-fast';
+  const CLOUD_MAX_CHARS = 16000;
+  const KV = {
+    theme: 'minio.theme', sidebar: 'minio.sidebarCollapsed', site: 'minio.site.v2',
+    siteSettings: 'minio.site.settings', serverUrl: 'minio.server.url', serverSid: 'minio.server.session',
   };
 
-  /* ---------- фото в браузере: IndexedDB, а не папка проекта ---------- */
-  const IMG_DB = 'minio_images';
-  const IMG_STORE = 'photos';
-  let imgDbPromise = null;
+  const state = {
+    driver: IS_SITE ? 'cloud' : 'server', // 'server' | 'cloud'
+    serverBase: '', serverSid: '',
+    chats: [], activeId: null, messages: [],
+    settings: { temperature: 0.7, top_p: 0.9, max_tokens: 1024, system_prompt: '' },
+    status: null, ready: false,
+    busy: false, controller: null, stream: null, stopTimer: null,
+    pollTimer: null, retryBusy: false, deleting: null,
+    contextTokens: 0, cloudChars: 0,
+    expandedUsers: new Set(),
+    imageJob: null, imageLast: null, imagePoll: null, imageStarting: false, imageStatus: null,
+  };
+  const expandedUsers = state.expandedUsers;
 
-  function imgDb() {
-    if (!('indexedDB' in window)) return Promise.reject(new Error('IndexedDB недоступен'));
-    if (!imgDbPromise) {
-      imgDbPromise = new Promise((resolve, reject) => {
-        const req = indexedDB.open(IMG_DB, 1);
-        req.onupgradeneeded = () => {
-          const db = req.result;
-          if (!db.objectStoreNames.contains(IMG_STORE)) db.createObjectStore(IMG_STORE);
-        };
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error || new Error('IndexedDB error'));
-      });
-    }
-    return imgDbPromise;
+  /* ------------------------------ helpers ------------------------------ */
+  function escapeHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
-
-  async function imgStore(key, dataUrl) {
-    if (!key || !dataUrl) return;
-    try {
-      const db = await imgDb();
-      await new Promise((resolve, reject) => {
-        const tx = db.transaction(IMG_STORE, 'readwrite');
-        tx.objectStore(IMG_STORE).put(dataUrl, key);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-        tx.onabort = () => reject(tx.error);
-      });
-    } catch (e) { /* останется в памяти до перезагрузки */ }
-  }
-
-  async function imgLoad(key) {
-    try {
-      const db = await imgDb();
-      return await new Promise((resolve) => {
-        const tx = db.transaction(IMG_STORE, 'readonly');
-        const req = tx.objectStore(IMG_STORE).get(key);
-        req.onsuccess = () => resolve(req.result || null);
-        req.onerror = () => resolve(null);
-      });
-    } catch (e) { return null; }
-  }
-
-  async function imgForget(key) {
-    if (!key) return;
-    try {
-      const db = await imgDb();
-      await new Promise((resolve) => {
-        const tx = db.transaction(IMG_STORE, 'readwrite');
-        tx.objectStore(IMG_STORE).delete(key);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => resolve();
-        tx.onabort = () => resolve();
-      });
-    } catch (e) { /* ignore */ }
-  }
-
-  async function hydrateImages() {
-    for (const m of state.messages) {
-      if (!m || m.role !== 'user' || !m.image_key || m.image) continue;
-      let data = state.images.get(m.image_key);
-      if (!data) {
-        data = await imgLoad(m.image_key);
-        if (data) state.images.set(m.image_key, data);
-      }
-      if (data) m.image = data;
-    }
-  }
-
-  async function forgetChatImages(id) {
-    let msgs = id === state.activeId ? state.messages.slice() : [];
-    if (!msgs.length) {
-      try {
-        const data = await api('/api/chats/' + encodeURIComponent(id));
-        msgs = (data.chat && data.chat.messages) || [];
-      } catch (e) { msgs = []; }
-    }
-    for (const m of msgs) {
-      if (m && m.image_key) {
-        state.images.delete(m.image_key);
-        await imgForget(m.image_key);
-      }
-    }
-  }
-
-  let toastTimer = null;
-  let toastHideTimer = null;
-
-  function toast(msg, isError) {
-    els.toast.textContent = msg;
-    els.toast.classList.toggle('error', !!isError);
-    els.toast.hidden = false;
-    requestAnimationFrame(() => els.toast.classList.add('show'));
-    clearTimeout(toastTimer);
-    clearTimeout(toastHideTimer);
-    toastTimer = setTimeout(() => {
-      els.toast.classList.remove('show');
-      toastHideTimer = setTimeout(() => { els.toast.hidden = true; }, 230);
-    }, isError ? 5000 : 3200);
-  }
-
-  async function api(path, opts = {}) {
-    const init = {
-      method: opts.method || 'GET',
-      headers: { Accept: 'application/json', ...(opts.headers || {}) },
-    };
-    if (opts.body !== undefined) {
-      init.headers['Content-Type'] = 'application/json';
-      init.body = typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body);
-    }
-    let res;
-    try {
-      res = await fetch(path, init);
-    } catch (e) {
-      throw new Error('сервер Minio AI не отвечает — проверь, что запущен minio_web.bat / MinioWeb.exe');
-    }
-    const ct = res.headers.get('content-type') || '';
-    let data = null;
-    if (ct.includes('application/json')) {
-      data = await res.json().catch(() => null);
-    } else {
-      data = await res.text().catch(() => '');
-    }
-    if (!res.ok) {
-      const msg = (data && data.error) ? data.error : ('HTTP ' + res.status);
-      throw new Error(msg);
-    }
-    return data;
-  }
-
   function plural(n, one, few, many) {
-    const a = Math.abs(n) % 100;
-    const b = a % 10;
+    const a = Math.abs(n) % 100, b = a % 10;
     if (a > 10 && a < 20) return many;
     if (b > 1 && b < 5) return few;
     if (b === 1) return one;
     return many;
   }
-
+  function fmtNum(n) { return Math.round(Number(n) || 0).toLocaleString('ru-RU'); }
+  function formatK(n) {
+    n = Number(n) || 0;
+    if (n >= 1000000) return (n / 1000000).toFixed(1).replace('.', ',') + 'M';
+    if (n >= 100000) return Math.floor(n / 10000) * 10 + 'K';
+    if (n >= 1000) return Math.round(n / 1000) + 'K';
+    return String(n);
+  }
   function timeLabel(ts) {
     if (!ts) return '';
     const d = new Date(ts * 1000);
-    const hh = String(d.getHours()).padStart(2, '0');
-    const mm = String(d.getMinutes()).padStart(2, '0');
-    return hh + ':' + mm;
+    return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
   }
-
+  function tsOf(c) {
+    if (!c) return 0;
+    if (c.updated_ts) return Number(c.updated_ts) || 0;
+    if (c.updated) { const t = Date.parse(c.updated); if (!Number.isNaN(t)) return t / 1000; }
+    return 0;
+  }
   function chatTimeLabel(ts) {
     if (!ts) return '';
-    const d = new Date(ts * 1000);
-    const now = new Date();
-    const sameDay = d.toDateString() === now.toDateString();
-    if (sameDay) return timeLabel(ts);
-    const dd = String(d.getDate()).padStart(2, '0');
-    const mo = String(d.getMonth() + 1).padStart(2, '0');
-    return dd + '.' + mo;
+    const d = new Date(ts * 1000), now = new Date();
+    if (d.toDateString() === now.toDateString()) return timeLabel(ts);
+    const dd = String(d.getDate()).padStart(2, '0'), mm = String(d.getMonth() + 1).padStart(2, '0');
+    return d.getFullYear() === now.getFullYear() ? dd + '.' + mm : dd + '.' + mm + '.' + d.getFullYear();
+  }
+  function dayGroup(ts) {
+    if (!ts) return 'Раньше';
+    const d = new Date(ts * 1000), now = new Date();
+    const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const day = 86400000;
+    if (d.getTime() >= startToday) return 'Сегодня';
+    if (d.getTime() >= startToday - day) return 'Вчера';
+    if (d.getTime() >= startToday - 6 * day) return '7 дней';
+    return 'Раньше';
+  }
+  function truncateTitle(text) {
+    const t = String(text || '').replace(/\s+/g, ' ').trim();
+    return t.length > 64 ? t.slice(0, 64) + '…' : (t || 'Новый чат');
+  }
+  function isMobile() { return window.matchMedia('(max-width: 1023px)').matches; }
+  function nearBottom() {
+    const el = els.chatScroll;
+    return el.scrollHeight - el.scrollTop - el.clientHeight < 160;
+  }
+  function scrollToBottom(smooth) {
+    const el = els.chatScroll;
+    requestAnimationFrame(() => {
+      try { el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' }); }
+      catch (e) { el.scrollTop = el.scrollHeight; }
+    });
+  }
+  function focusInput() { try { els.input.focus({ preventScroll: true }); } catch (e) { try { els.input.focus(); } catch (e2) {} } }
+
+  let toastTimer = null, toastHideTimer = null;
+  function toast(msg, isError) {
+    els.toast.textContent = msg;
+    els.toast.classList.toggle('error', !!isError);
+    els.toast.hidden = false;
+    requestAnimationFrame(() => els.toast.classList.add('show'));
+    clearTimeout(toastTimer); clearTimeout(toastHideTimer);
+    toastTimer = setTimeout(() => {
+      els.toast.classList.remove('show');
+      toastHideTimer = setTimeout(() => { els.toast.hidden = true; }, 230);
+    }, isError ? 5200 : 3400);
   }
 
   /* ------------------------------ markdown ----------------------------- */
-  function escapeHtml(s) {
-    return String(s == null ? '' : s)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-  }
-
   function inlineMd(text) {
     const codes = [];
     let s = text.replace(/`([^`\n]+)`/g, (m, code) => {
@@ -269,12 +161,14 @@
       return '\u0001C' + (codes.length - 1) + '\u0001';
     });
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/__([^_]+)__/g, '<strong>$1</strong>');
     s = s.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>');
     s = s.replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>');
     s = s.replace(/~~([^~\n]+)~~/g, '<s>$1</s>');
-    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (m, label, url) => {
-      return '<a class="md-link" href="' + url + '" target="_blank" rel="noopener noreferrer">' + label + '</a>';
-    });
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (m, label, url) =>
+      '<a class="md-link" href="' + url + '" target="_blank" rel="noopener noreferrer">' + label + '</a>');
+    s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)]+[^\s<).,!?:;])/g, (m, pre, url) =>
+      pre + '<a class="md-link" href="' + url + '" target="_blank" rel="noopener noreferrer">' + url + '</a>');
     s = s.replace(/\u0001C(\d+)\u0001/g, (m, i) => '<code>' + codes[Number(i)] + '</code>');
     return s;
   }
@@ -282,420 +176,746 @@
   function renderMarkdown(src) {
     const blocks = [];
     let text = escapeHtml(String(src || '').replace(/\r\n/g, '\n'));
-    // fenced code blocks
-    text = text.replace(/```[^\n`]*\n?([\s\S]*?)```/g, (m, code) => {
+    const fenceCount = (text.match(/```/g) || []).length;
+    if (fenceCount % 2 === 1) text += '\n```';
+    text = text.replace(/```([^\n`]*)\n?([\s\S]*?)```/g, (m, info, code) => {
       code = code.replace(/\n$/, '');
-      blocks.push('<pre><code>' + code + '</code></pre>');
+      const lang = String(info || '').trim().split(/\s+/)[0].slice(0, 24);
+      blocks.push('<div class="code-block"><div class="code-head">' + escapeHtml(lang || 'код') +
+        '</div><pre><code>' + code + '</code></pre></div>');
       return '\n\n\u0002B' + (blocks.length - 1) + '\u0002\n\n';
     });
     const lines = text.split('\n');
     const out = [];
-    let para = [];
-    let list = null; // 'ul' | 'ol'
-    let quote = [];
-
-    const flushPara = () => {
-      if (para.length) {
-        out.push('<p>' + para.map(inlineMd).join('<br>') + '</p>');
-        para = [];
-      }
-    };
-    const flushList = () => {
-      if (list) {
-        out.push('</' + list + '>');
-        list = null;
-      }
-    };
-    const flushQuote = () => {
-      if (quote.length) {
-        out.push('<blockquote>' + quote.map(inlineMd).join('<br>') + '</blockquote>');
-        quote = [];
-      }
-    };
+    let para = [], list = null, quote = [];
+    const flushPara = () => { if (para.length) { out.push('<p>' + para.map(inlineMd).join('<br>') + '</p>'); para = []; } };
+    const flushList = () => { if (list) { out.push('</' + list + '>'); list = null; } };
+    const flushQuote = () => { if (quote.length) { out.push('<blockquote>' + quote.map(inlineMd).join('<br>') + '</blockquote>'); quote = []; } };
     const flushAll = () => { flushPara(); flushList(); flushQuote(); };
-
     for (const rawLine of lines) {
-      const line = rawLine;
-      const trimmed = line.trim();
-      const blockMatch = trimmed.match(/^\u0002B(\d+)\u0002$/);
-      if (blockMatch) {
-        flushAll();
-        out.push(blocks[Number(blockMatch[1])]);
-        continue;
-      }
-      if (!trimmed) {
-        flushAll();
-        continue;
-      }
+      const line = rawLine, trimmed = line.trim();
+      const bm = trimmed.match(/^\u0002B(\d+)\u0002$/);
+      if (bm) { flushAll(); out.push(blocks[Number(bm[1])]); continue; }
+      if (!trimmed) { flushAll(); continue; }
       const h = trimmed.match(/^(#{1,4})\s+(.+)$/);
-      if (h) {
-        flushAll();
-        const lvl = h[1].length;
-        out.push('<h' + lvl + '>' + inlineMd(h[2]) + '</h' + lvl + '>');
-        continue;
-      }
-      if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
-        flushAll();
-        out.push('<hr>');
-        continue;
-      }
+      if (h) { flushAll(); const lvl = h[1].length; out.push('<h' + lvl + '>' + inlineMd(h[2]) + '</h' + lvl + '>'); continue; }
+      if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) { flushAll(); out.push('<hr>'); continue; }
       const q = trimmed.match(/^&gt;\s?(.*)$/);
-      if (q) {
-        flushPara();
-        flushList();
-        quote.push(q[1]);
-        continue;
-      }
+      if (q) { flushPara(); flushList(); quote.push(q[1]); continue; }
       const ul = trimmed.match(/^[-*•]\s+(.+)$/);
       if (ul) {
-        flushPara();
-        flushQuote();
-        if (list !== 'ul') {
-          flushList();
-          list = 'ul';
-          out.push('<ul>');
-        }
-        out.push('<li>' + inlineMd(ul[1]) + '</li>');
-        continue;
+        flushPara(); flushQuote();
+        if (list !== 'ul') { flushList(); list = 'ul'; out.push('<ul>'); }
+        out.push('<li>' + inlineMd(ul[1]) + '</li>'); continue;
       }
       const ol = trimmed.match(/^\d+[.)]\s+(.+)$/);
       if (ol) {
-        flushPara();
-        flushQuote();
-        if (list !== 'ol') {
-          flushList();
-          list = 'ol';
-          out.push('<ol>');
-        }
-        out.push('<li>' + inlineMd(ol[1]) + '</li>');
-        continue;
+        flushPara(); flushQuote();
+        if (list !== 'ol') { flushList(); list = 'ol'; out.push('<ol>'); }
+        out.push('<li>' + inlineMd(ol[1]) + '</li>'); continue;
       }
-      flushList();
-      flushQuote();
+      flushList(); flushQuote();
       para.push(line);
     }
     flushAll();
     return out.join('');
   }
 
-  /* ------------------------------ status UI ---------------------------- */
-  function formatK(n) {
-    n = Number(n) || 0;
-    if (n >= 1000000) return (n / 1000000).toFixed(1).replace('.', ',') + 'M';
-    if (n >= 1000) return Math.round(n / 1000) + 'K';
-    return String(n);
+  async function copyText(text) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); return true; }
+    } catch (e) { /* fallback */ }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch (e) { return false; }
   }
 
-  function updateStatus(st) {
+  /* ------------------------------ theme / sidebar ---------------------- */
+  function applyTheme(theme) {
+    const t = theme === 'light' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = t;
+    try { localStorage.setItem(KV.theme, t); } catch (e) {}
+    els.themeLabel.textContent = t === 'dark' ? 'Светлая тема' : 'Тёмная тема';
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', t === 'dark' ? '#161513' : '#fbf8ef');
+  }
+  function toggleTheme() { applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); }
+
+  function openMobileSidebar() { els.app.classList.add('sidebar-open'); }
+  function closeMobileSidebar() { els.app.classList.remove('sidebar-open'); }
+  function toggleSidebar() {
+    if (isMobile()) {
+      els.app.classList.toggle('sidebar-open');
+    } else {
+      const collapsed = els.app.classList.toggle('sidebar-collapsed');
+      try { localStorage.setItem(KV.sidebar, collapsed ? '1' : '0'); } catch (e) {}
+    }
+  }
+
+  /* ------------------------------ storage ------------------------------ */
+  function cloudDefault() { return { active: null, chats: {} }; }
+  function loadCloudStore() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(KV.site) || 'null');
+      if (raw && typeof raw === 'object' && raw.chats && typeof raw.chats === 'object') {
+        const chats = {};
+        for (const [id, c] of Object.entries(raw.chats)) {
+          if (!c || typeof c !== 'object') continue;
+          chats[id] = {
+            id, title: String(c.title || 'Новый чат'), created: c.created || '', updated: c.updated || '',
+            updated_ts: Number(c.updated_ts) || 0,
+            messages: Array.isArray(c.messages) ? c.messages.filter((m) => m && (m.role === 'user' || m.role === 'assistant')).map((m) => ({
+              role: m.role, text: String(m.text == null ? '' : m.text), time: Number(m.time) || 0,
+              ...(m.stopped ? { stopped: true } : {}),
+            })) : [],
+          };
+        }
+        const active = raw.active && chats[raw.active] ? raw.active : null;
+        return { active, chats };
+      }
+    } catch (e) { /* повреждённое хранилище — начинаем заново */ }
+    return cloudDefault();
+  }
+  function saveCloudStore(data) {
+    try { localStorage.setItem(KV.site, JSON.stringify(data)); } catch (e) { /* квота */ }
+  }
+  function loadCloudSettings() {
+    const def = { temperature: 0.7, top_p: 0.9, max_tokens: 1024, system_prompt: '' };
+    try {
+      const raw = JSON.parse(localStorage.getItem(KV.siteSettings) || 'null');
+      if (raw && typeof raw === 'object') {
+        const num = (k, lo, hi, d) => { const v = Number(raw[k]); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
+        return {
+          temperature: num('temperature', 0, 2, def.temperature), top_p: num('top_p', 0.1, 1, def.top_p),
+          max_tokens: Math.round(num('max_tokens', 32, 2048, def.max_tokens)),
+          system_prompt: String(raw.system_prompt || '').slice(0, 4000),
+        };
+      }
+    } catch (e) { /* ignore */ }
+    return def;
+  }
+  function saveCloudSettings(s) {
+    try { localStorage.setItem(KV.siteSettings, JSON.stringify(s)); } catch (e) { /* ignore */ }
+  }
+  function cloudChatsList(store) {
+    return Object.values(store.chats).map((c) => ({
+      id: c.id, title: c.title || 'Новый чат', updated_ts: Number(c.updated_ts) || 0,
+      updated: c.updated || '', count: (c.messages || []).length,
+    })).sort((a, b) => (b.updated_ts || 0) - (a.updated_ts || 0));
+  }
+  function cloudStatus() {
+    const ctx = 4096;
+    return {
+      ready: true, state: 'ready', model: 'Онлайн-демо', quant: CLOUD_MODEL, context: ctx, native_context: 4096,
+      max_output: 2048, default_max_tokens: 1024, device: 'Облако Pollinations (бесплатно)', backend: 'cloud',
+      engine: 'pollinations', external: true, mode: 'cloud', version: '2.2.0', codename: 'Жёлтое солнце',
+      public: true, demo: true, settings: state.settings, user_name: null, memory: {}, chats_count: state.chats.length,
+      default_system_prompt: DEFAULT_SYSTEM_PROMPT, max_input_chars: 600000, rate_limit: 0, archive: null,
+      cloud_max_chars: CLOUD_MAX_CHARS,
+    };
+  }
+
+  /* ------------------------------ server API --------------------------- */
+  function serverBase() { return state.driver === 'server' && state.serverBase ? state.serverBase : ''; }
+  function serverHeaders(extra) {
+    const h = Object.assign({}, extra || {});
+    if (serverBase() && state.serverSid) h['X-Minio-Session'] = state.serverSid;
+    return h;
+  }
+  function captureSession(res) {
+    if (!IS_SITE || state.driver !== 'server') return;
+    const sid = res.headers.get('X-Minio-Session');
+    if (sid && /^[a-f0-9]{32}$/.test(sid) && sid !== state.serverSid) {
+      state.serverSid = sid;
+      try { localStorage.setItem(KV.serverSid, sid); } catch (e) {}
+    }
+  }
+  async function serverFetch(path, opts = {}) {
+    const init = { method: opts.method || 'GET', headers: serverHeaders(Object.assign({ Accept: 'application/json' }, opts.headers || {})) };
+    if (opts.body !== undefined) {
+      init.headers['Content-Type'] = 'application/json';
+      init.body = typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body);
+    }
+    if (opts.signal) init.signal = opts.signal;
+    let res;
+    try {
+      res = await fetch(serverBase() + path, init);
+    } catch (e) {
+      const err = new Error(IS_SITE
+        ? 'Не удалось связаться с локальным сервером Minio. Проверь, что MinioWeb.exe запущен на компьютере, и адрес в настройках.'
+        : 'Не удалось связаться с сервером Minio AI. Проверь, что он запущен (MinioWeb.exe или minio_web.bat).');
+      err.network = true;
+      throw err;
+    }
+    captureSession(res);
+    return res;
+  }
+  async function serverApi(path, opts = {}) {
+    const res = await serverFetch(path, opts);
+    const ct = res.headers.get('content-type') || '';
+    let data = null;
+    if (ct.includes('application/json')) data = await res.json().catch(() => null);
+    else data = await res.text().catch(() => '');
+    if (!res.ok) {
+      const msg = (data && data.error) ? data.error : (typeof data === 'string' && data ? data.slice(0, 200) : 'HTTP ' + res.status);
+      const err = new Error(msg); err.status = res.status; throw err;
+    }
+    return data;
+  }
+
+  function normalizeServerBase(url) {
+    let u = String(url || '').trim();
+    if (!u) return '';
+    if (!/^https?:\/\//i.test(u)) u = 'http://' + u;
+    try {
+      const parsed = new URL(u);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+      return parsed.origin + parsed.pathname.replace(/\/+$/, '');
+    } catch (e) { return ''; }
+  }
+
+  /* ------------------------------ status UI ---------------------------- */
+  function applyServerStatus(st) {
     if (!st) return;
     state.status = st;
-    const params = Number(st.params) || 0;
-    const mln = Math.round(params / 1e6);
-    els.modelName.textContent = 'Minio ' + mln + 'M';
-    const dev = String(st.device || 'cpu').toLowerCase();
-    els.deviceBadge.textContent = dev.includes('cuda') ? 'GPU' : 'CPU';
-    els.statusDot.classList.remove('offline');
-    els.modelPill.title = 'Модель: ' + st.model + ' · ' + params.toLocaleString('ru-RU') + ' параметров · ' + (dev.includes('cuda') ? 'видеокарта' : 'процессор');
+    state.ready = !!st.ready;
+    if (st.settings) state.settings = Object.assign({}, state.settings, st.settings);
+    renderStatus();
+    if (state.driver === 'server') {
+      if (state.ready) stopPolling();
+      else if (!state.pollTimer && st.state !== 'error') startPolling();
+    }
+    updateSendState();
+  }
+  function stopPolling() { if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; } }
+  function startPolling() {
+    stopPolling();
+    state.pollTimer = setInterval(async () => {
+      if (state.driver !== 'server') { stopPolling(); return; }
+      try {
+        const st = await serverApi('/api/status');
+        if (state.driver !== 'server') return;
+        applyServerStatus(st);
+      } catch (e) { /* следующий тик попробует снова */ }
+    }, 1000);
+  }
 
-    const on = st.online_status || null;
-    if (st.online && on) {
-      if (!on.enabled) {
-        els.loraBadge.textContent = 'LoRA выкл';
-        els.loraBadge.classList.add('off');
-        els.loraBadge.title = 'Онлайн-обучение выключено (/learn on — включить)';
-      } else if (on.active) {
-        els.loraBadge.textContent = 'LoRA вкл';
-        els.loraBadge.classList.remove('off');
-        els.loraBadge.title = 'Онлайн-обучение активно: примеров ' + (on.examples || 0) + ', шагов ' + (on.updates || 0);
+  function renderStatus() {
+    const st = state.status || {};
+    const cloud = state.driver === 'cloud';
+    const ready = cloud || state.ready;
+    const s = state.settings || {};
+
+    // badge
+    els.modelBadge.classList.remove('ready', 'busy', 'error');
+    if (cloud) {
+      els.modelBadge.classList.add('ready');
+      els.modelBadgeText.textContent = 'Онлайн-демо · 4K';
+      els.modelBadge.title = 'Онлайн-демо: бесплатная облачная модель, окно ≈4K токенов (16 000 символов). Нативное 200K — на локальном сервере.';
+    } else if (ready) {
+      els.modelBadge.classList.add('ready');
+      els.modelBadgeText.textContent = (st.model || 'Minio') + ' · ' + formatK(st.context || 204800);
+      els.modelBadge.title = 'Модель: ' + (st.model || '—') + (st.quant ? ' (' + st.quant + ')' : '') + ' · ' + (st.device || st.backend || '');
+    } else if (st.state === 'error') {
+      els.modelBadge.classList.add('error');
+      els.modelBadgeText.textContent = 'Ошибка запуска';
+    } else {
+      els.modelBadge.classList.add('busy');
+      els.modelBadgeText.textContent = 'Загрузка модели…';
+    }
+
+    // load panel
+    const showLoad = !cloud && !ready;
+    els.loadPanel.hidden = !showLoad;
+    if (showLoad) {
+      const isErr = st.state === 'error';
+      const prog = String(st.progress || '');
+      const m = prog.match(/(\d{1,3})\s*%/);
+      els.loadPanel.classList.toggle('error', isErr);
+      els.loadPanel.classList.toggle('done', false);
+      els.loadLabel.textContent = isErr ? 'Не удалось запустить модель' : (prog || 'Запуск модели…');
+      if (m && !isErr) {
+        const pct = Math.max(0, Math.min(100, Number(m[1])));
+        els.progress.classList.remove('indeterminate');
+        els.progressBar.style.width = pct + '%';
+        els.loadPct.textContent = pct + '%';
       } else {
-        els.loraBadge.textContent = 'LoRA';
-        els.loraBadge.classList.remove('off');
-        els.loraBadge.title = 'Онлайн-обучение включено, адаптер пока пустой';
+        els.progress.classList.add('indeterminate');
+        els.progressBar.style.width = '';
+        els.loadPct.textContent = '';
       }
-    } else {
-      els.loraBadge.textContent = 'LoRA н/д';
-      els.loraBadge.classList.add('off');
+      els.loadNote.textContent = isErr
+        ? (st.error || 'Модель не смогла запуститься.')
+        : 'Первый запуск скачивает llama.cpp и модель Qwen3.5 (≈1,2 ГБ) в папку runtime/. Дальше всё запускается локально за несколько секунд.';
+      els.retryBtn.hidden = !isErr;
+      els.retryBtn.disabled = !!state.retryBusy;
+      els.retryBtn.textContent = state.retryBusy ? 'Перезапускаю…' : 'Попробовать снова';
     }
 
-    const mem = st.memory || {};
-    const nm = st.user_name || mem.name || null;
-    const facts = Array.isArray(mem.facts) ? mem.facts : [];
-    const displayName = nm || 'Пользователь';
-    els.profileName.textContent = displayName;
-    els.profileAvatar.textContent = (displayName[0] || 'M').toUpperCase();
-    els.profileModel.textContent = 'Minio ' + mln + 'M · ' + (dev.includes('cuda') ? 'GPU' : 'CPU') + (st.public ? ' · онлайн' : ' · локально');
-    const ar = st.archive || {};
-    const arTokens = Number(ar.tokens) || 0;
-    const arMax = Number(ar.max_tokens) || 200000;
-    if (els.archiveBadge) {
-      els.archiveBadge.textContent = 'Архив ' + formatK(arTokens) + ' / 200K';
-      els.archiveBadge.title = 'Долгая память: ≈' + arTokens.toLocaleString('ru-RU') + ' из ' + arMax.toLocaleString('ru-RU') +
-        ' токенов, фрагментов: ' + (Number(ar.pairs) || 0) + '. Архив ищет нужные старые реплики и добавляет их в контекст.';
-    }
-    if (els.infoArchive) {
-      els.infoArchive.textContent = '≈' + arTokens.toLocaleString('ru-RU') + ' / ' + arMax.toLocaleString('ru-RU') + ' токенов';
-    }
-    if (els.infoVersion) {
-      els.infoVersion.textContent = (st.version ? 'v' + st.version : '—') + (st.public ? ' · публичная' : ' · локальная');
-    }
-    if (els.updateCheckBtn) els.updateCheckBtn.hidden = !!st.public;
-    if (nm) {
-      els.memorySummary.textContent = nm + ' · ' + facts.length + ' ' + plural(facts.length, 'факт', 'факта', 'фактов');
-    } else if (facts.length) {
-      els.memorySummary.textContent = facts.length + ' ' + plural(facts.length, 'факт', 'факта', 'фактов') + ' · имя не задано';
+    // welcome texts
+    els.welcomeTitle.textContent = 'Чем помочь?';
+    if (cloud) {
+      els.welcomeSub.textContent = 'Онлайн-демо с бесплатной облачной моделью: до 4K токенов (≈16 000 символов). Для настоящего окна 200K подключи локальный сервер Minio.';
+      els.welcomeNote.innerHTML = 'Онлайн-демо на GitHub Pages: бесплатная модель, окно ≈4K токенов, чаты хранятся только в этом браузере. <b>Нативное 200K</b> работает в локальной версии Minio AI на твоём компьютере — нажми «Подключить 200K».';
+    } else if (ready) {
+      els.welcomeSub.textContent = 'Нативное внимание 200K токенов: Qwen3.5 держит в контексте весь длинный диалог и документы. Спроси о чём угодно.';
+      els.welcomeNote.innerHTML = 'Локальный сервер · <b>Qwen3.5</b> через llama.cpp · окно <b>200K</b> токенов нативно, без RAG и векторного архива. Фото и файлы не сохраняются на диск.' +
+        (st.public ? ' Публичный режим: у тебя отдельная сессия чатов и настроек.' : '');
     } else {
-      els.memorySummary.textContent = 'Пока пусто — расскажи о себе';
+      els.welcomeSub.textContent = st.state === 'error' ? 'Модель не запустилась. Посмотри ошибку ниже и попробуй перезапустить.' : 'Загружаю модель с нативным вниманием 200K…';
+      els.welcomeNote.innerHTML = 'Первый запуск скачивает llama.cpp и модель Qwen3.5 в папку <b>runtime/</b> (≈1,2 ГБ). Модель работает локально: интернет для ответов не нужен.';
     }
-    els.memoryBtn.title = nm ? ('Minio помнит: ' + nm) : 'Что Minio помнит о тебе';
+
+    // topbar / sidebar connection buttons
+    if (IS_SITE) {
+      els.serverBtn.hidden = false;
+      els.serverBtn.textContent = cloud ? 'Подключить 200K' : '200K подключено';
+      els.connectBtn.hidden = false;
+    } else {
+      els.serverBtn.hidden = true;
+      els.connectBtn.hidden = true;
+    }
+
+    // profile / sidebar-foot
+    els.profileName.textContent = cloud ? 'Гость · демо' : (st.user_name || 'Minio AI');
+    els.versionSide.textContent = 'v' + (st.version || '2.2.0') + (cloud ? ' · демо' : (ready ? ' · 200K' : ' · запуск'));
+    els.contextCardTitle.textContent = cloud ? 'Демо-контекст 4K' : ('Контекст ' + formatK(st.context || 204800));
+    els.sidebarContext.textContent = cloud
+      ? ('Онлайн-демо ≈4K · ' + formatK(state.cloudChars) + ' / 16K симв.')
+      : ('Нативное внимание ' + formatK(st.context || 204800) + ' · занято ' + formatK(state.contextTokens));
+
+    // composer
+    if (cloud) {
+      els.composerChip.textContent = 'Онлайн-демо · 4K вместо 200K';
+      els.composerChip.classList.add('off');
+    } else if (ready) {
+      els.composerChip.textContent = (st.model || 'Qwen3.5') + ' · ' + formatK(st.context || 204800) + ' нативно';
+      els.composerChip.classList.remove('off');
+    } else {
+      els.composerChip.textContent = 'Модель загружается…';
+      els.composerChip.classList.add('off');
+    }
+    els.composerHint.textContent = cloud
+      ? 'Демо: до 16 000 символов на запрос. Enter — отправить, Shift+Enter — новая строка.'
+      : 'Enter — отправить, Shift+Enter — новая строка. Модель может ошибаться.';
+
+    // input availability
+    const canType = ready;
+    els.input.disabled = !canType;
+    els.input.placeholder = cloud ? 'Напиши сообщение Minio AI (демо)…' : (ready ? 'Напиши сообщение Minio AI…' : 'Модель загружается…');
+    els.input.maxLength = cloud ? 600000 : Number(st.max_input_chars || 600000);
+
+    // settings info grid
+    els.infoModel.textContent = cloud ? 'Онлайн-демо · ' + CLOUD_MODEL : ((st.model || '—') + (st.quant ? ' · ' + st.quant : ''));
+    els.infoDevice.textContent = cloud ? 'Облако Pollinations (бесплатно)' : (st.device || st.backend || '—');
+    els.infoContext.textContent = cloud ? '≈4K токенов (демо)' : (formatK(st.context || 204800) + (st.native_context ? ' из ' + formatK(st.native_context) + ' нативно' : ' нативно'));
+    els.infoVersion.textContent = 'v' + (st.version || '2.2.0') + ' · «' + (st.codename || 'Жёлтое солнце') + '»' + (cloud ? ' · сайт' : (st.public ? ' · публичный' : ''));
+
+    updateImageEntry();
+    renderContextMeter();
   }
 
-  async function refreshStatus() {
-    try {
-      const st = await api('/api/status');
-      updateStatus(st);
-      return st;
-    } catch (e) {
-      els.statusDot.classList.add('offline');
-      return null;
-    }
+  function updateImageEntry() {
+    if (!els.imageBtn) return;
+    const st = state.status || {};
+    const info = st.image;
+    const ok = state.driver === 'server' && !!(info && info.available);
+    els.imageBtn.hidden = !ok;
+    els.imageBtn.title = ok ? ('Генератор безопасных изображений ' + (info.model || 'Anima Turbo') + (info.busy ? ' · идёт генерация' : '')) : '';
   }
 
-  /* ------------------------------ chats UI ----------------------------- */
+  function computeCloudChars() {
+    const sys = (state.settings.system_prompt || DEFAULT_SYSTEM_PROMPT);
+    let n = sys.length;
+    for (const m of state.messages) n += String(m.text || '').length;
+    return n;
+  }
+  function setContextFromMessages() {
+    if (state.driver === 'cloud') {
+      state.cloudChars = computeCloudChars();
+      state.contextTokens = Math.round(state.cloudChars / 4);
+      return;
+    }
+    const ctx = Number((state.status && state.status.context) || 204800);
+    let tokens = 0;
+    for (let i = state.messages.length - 1; i >= 0; i--) {
+      const m = state.messages[i];
+      if (m.role === 'assistant' && m.usage) {
+        const tot = Number(m.usage.total_tokens) || (Number(m.usage.prompt_tokens) || 0) + (Number(m.usage.completion_tokens) || 0);
+        if (tot > 0) { tokens = tot; break; }
+      }
+    }
+    if (!tokens) {
+      let chars = 0;
+      for (const m of state.messages) chars += String(m.text || '').length;
+      tokens = chars ? Math.round(chars / 3.2) : 0;
+    }
+    state.contextTokens = Math.max(0, Math.min(ctx, tokens));
+  }
+
+  function renderContextMeter() {
+    const cloud = state.driver === 'cloud';
+    const st = state.status || {};
+    if (cloud) {
+      const limit = CLOUD_MAX_CHARS;
+      const used = Math.min(limit, state.cloudChars || 0);
+      const pct = Math.max(0, Math.min(100, (used / limit) * 100));
+      els.contextChip.textContent = 'Демо: ' + formatK(state.cloudChars || 0) + ' / 16K симв.';
+      els.contextChip.title = 'Онлайн-демо: ' + fmtNum(state.cloudChars || 0) + ' из 16 000 символов (≈4K токенов). Настоящее окно 200K — на локальном сервере Minio.';
+      els.contextCardHead.textContent = 'Онлайн-демо: окно ≈4K токенов';
+      els.contextCounter.textContent = fmtNum(state.cloudChars || 0) + ' / 16 000 символов';
+      els.contextBar.style.width = pct + '%';
+      els.contextNote.textContent = 'Демо отправляет до 16 000 символов системного промпта и истории (≈4K токенов): самые старые сообщения отбрасываются. Настоящее нативное окно 200K доступно после подключения локального сервера Minio на твоём компьютере.';
+      const n = state.messages.length;
+      els.contextStatsChat.textContent = n + ' ' + plural(n, 'сообщение', 'сообщения', 'сообщений');
+      els.contextStatsFree.textContent = fmtNum(Math.max(0, limit - (state.cloudChars || 0))) + ' симв.';
+    } else {
+      const limit = Number(st.context || 204800);
+      const used = Math.min(limit, state.contextTokens || 0);
+      const pct = limit ? Math.max(0, Math.min(100, (used / limit) * 100)) : 0;
+      els.contextChip.textContent = 'Контекст ' + formatK(used) + ' / ' + formatK(limit);
+      els.contextChip.title = 'Занято ' + fmtNum(used) + ' из ' + fmtNum(limit) + ' токенов нативного окна. Модель видит диалог целиком, без RAG.';
+      els.contextCardHead.textContent = 'Нативное окно контекста';
+      els.contextCounter.textContent = fmtNum(used) + ' / ' + fmtNum(limit) + ' токенов';
+      els.contextBar.style.width = pct + '%';
+      els.contextNote.textContent = 'Модель видит весь диалог целиком в пределах ' + fmtNum(limit) + ' токенов (нативное внимание Qwen3.5, до ' + fmtNum(st.native_context || 262144) + '). Без RAG и векторного поиска. Когда окно заполнится, самые старые сообщения будут обрезаны с предупреждением.';
+      const n = state.messages.length;
+      els.contextStatsChat.textContent = n + ' ' + plural(n, 'сообщение', 'сообщения', 'сообщений');
+      els.contextStatsFree.textContent = fmtNum(Math.max(0, limit - used));
+    }
+    els.sidebarContext.textContent = cloud
+      ? ('Онлайн-демо ≈4K · ' + formatK(state.cloudChars || 0) + ' / 16K симв.')
+      : ('Нативное внимание ' + formatK(st.context || 204800) + ' · занято ' + formatK(state.contextTokens || 0));
+  }
+
+  /* ------------------------------ settings payloads -------------------- */
+  async function saveServerSettings(body) {
+    const data = await serverApi('/api/settings', { method: 'POST', body });
+    if (data && data.settings) state.settings = Object.assign({}, state.settings, data.settings);
+    if (data && data.status) applyServerStatus(data.status);
+    return data;
+  }
+
+  /* ------------------------------ chat list ---------------------------- */
+  function currentChat() { return state.chats.find((c) => c.id === state.activeId) || null; }
+  function setDocumentTitle() {
+    const cur = currentChat();
+    const t = cur && cur.title && cur.title !== 'Новый чат' ? cur.title + ' — Minio AI' : 'Minio AI — нативное внимание 200K';
+    document.title = t;
+  }
+  function applyServerState(data) {
+    if (!data) return;
+    if (Array.isArray(data.chats)) state.chats = data.chats;
+    if (data.active !== undefined) state.activeId = data.active;
+    if (data.chat) {
+      state.activeId = data.chat.id || state.activeId;
+      state.messages = Array.isArray(data.chat.messages) ? data.chat.messages.map((m) => Object.assign({}, m)) : [];
+    } else if (data.chat === null) {
+      state.messages = [];
+    }
+    expandedUsers.clear();
+  }
+
   function renderChatList() {
     els.chatList.innerHTML = '';
     if (!state.chats.length) {
       const empty = document.createElement('div');
-      empty.className = 'chat-list-empty';
-      empty.textContent = 'Чатов пока нет';
+      empty.className = 'sidebar-empty';
+      empty.textContent = 'Пока нет чатов. Напиши первое сообщение — он появится здесь.';
       els.chatList.appendChild(empty);
       return;
     }
-    const sorted = state.chats.slice().sort((a, b) => (b.updated_ts || 0) - (a.updated_ts || 0));
+    const sorted = state.chats.slice().sort((a, b) => tsOf(b) - tsOf(a));
+    let lastGroup = '';
     for (const c of sorted) {
+      const ts = tsOf(c);
+      const group = dayGroup(ts);
+      if (group !== lastGroup) {
+        lastGroup = group;
+        const label = document.createElement('div');
+        label.className = 'chat-group-label';
+        label.textContent = group;
+        els.chatList.appendChild(label);
+      }
       const item = document.createElement('div');
       item.className = 'chat-item' + (c.id === state.activeId ? ' active' : '');
-      item.setAttribute('role', 'button');
-      item.setAttribute('tabindex', '0');
       item.dataset.id = c.id;
 
+      if (state.renamingId === c.id) {
+        const input = document.createElement('input');
+        input.className = 'chat-rename';
+        input.type = 'text';
+        input.maxLength = 80;
+        input.value = c.title || 'Новый чат';
+        input.setAttribute('aria-label', 'Новое название чата');
+        let done = false;
+        const finish = (commit) => {
+          if (done) return;
+          done = true;
+          const val = input.value;
+          if (commit) commitRename(c.id, val); else { state.renamingId = null; renderChatList(); }
+        };
+        input.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter') { ev.preventDefault(); finish(true); }
+          else if (ev.key === 'Escape') { ev.preventDefault(); finish(false); }
+        });
+        input.addEventListener('blur', () => finish(true));
+        input.addEventListener('click', (ev) => ev.stopPropagation());
+        item.appendChild(input);
+        els.chatList.appendChild(item);
+        setTimeout(() => { try { input.focus(); input.select(); } catch (e) {} }, 0);
+        continue;
+      }
+
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'chat-open';
+      open.title = c.title || 'Новый чат';
       const icon = document.createElement('span');
-      icon.className = 'chat-item-icon';
       icon.innerHTML = SVG.chat;
-
-      const main = document.createElement('span');
-      main.className = 'chat-item-main';
+      icon.style.display = 'inline-flex';
       const title = document.createElement('span');
-      title.className = 'chat-item-title';
+      title.className = 'chat-title';
       title.textContent = c.title || 'Новый чат';
-      const time = document.createElement('span');
-      time.className = 'chat-item-time';
-      time.textContent = chatTimeLabel(c.updated_ts || (c.updated ? Date.parse(c.updated) / 1000 : 0));
-      main.appendChild(title);
-      main.appendChild(time);
+      open.appendChild(icon);
+      open.appendChild(title);
+      open.addEventListener('click', () => selectChat(c.id));
 
+      const acts = document.createElement('div');
+      acts.className = 'chat-acts';
+      const ren = document.createElement('button');
+      ren.type = 'button'; ren.className = 'chat-act chat-ren';
+      ren.title = 'Переименовать чат'; ren.setAttribute('aria-label', 'Переименовать чат');
+      ren.innerHTML = SVG.pencil;
+      ren.addEventListener('click', (ev) => { ev.stopPropagation(); if (state.busy) { toast('Сначала дождись окончания ответа или останови генерацию', true); return; } state.renamingId = c.id; renderChatList(); });
       const del = document.createElement('button');
-      del.className = 'chat-item-del';
-      del.type = 'button';
-      del.title = 'Удалить чат';
-      del.setAttribute('aria-label', 'Удалить чат');
+      del.type = 'button'; del.className = 'chat-act chat-del';
+      del.title = 'Удалить чат'; del.setAttribute('aria-label', 'Удалить чат');
       del.innerHTML = SVG.trash;
-      del.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        deleteChat(c.id);
-      });
+      del.addEventListener('click', (ev) => { ev.stopPropagation(); deleteChat(c.id); });
+      acts.appendChild(ren); acts.appendChild(del);
 
-      item.appendChild(icon);
-      item.appendChild(main);
-      item.appendChild(del);
-      item.addEventListener('click', () => selectChat(c.id));
-      item.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Enter' || ev.key === ' ') {
-          ev.preventDefault();
-          selectChat(c.id);
-        }
-      });
+      item.appendChild(open);
+      item.appendChild(acts);
       els.chatList.appendChild(item);
     }
   }
 
-  function setActiveChatTitle() {
-    const cur = state.chats.find((c) => c.id === state.activeId);
-    document.title = cur && cur.title && cur.title !== 'Новый чат' ? (cur.title + ' — Minio AI') : 'Minio AI';
+  async function commitRename(id, value) {
+    if (state.renamingBusy) return;
+    const title = truncateTitle(value);
+    const cur = state.chats.find((c) => c.id === id);
+    const old = cur ? cur.title : '';
+    state.renamingId = null;
+    if (!cur || !title || title === old) { renderChatList(); return; }
+    state.renamingBusy = true;
+    try {
+      if (state.driver === 'server') {
+        const data = await serverApi('/api/chats/' + encodeURIComponent(id), { method: 'PATCH', body: { title } });
+        if (Array.isArray(data && data.chats)) state.chats = data.chats;
+        if (data && data.chat && data.chat.id === state.activeId) state.activeId = data.chat.id;
+      } else {
+        cur.title = title;
+        cur.updated_ts = Date.now() / 1000;
+        cur.updated = new Date().toISOString().slice(0, 19);
+        saveCloudStore(state.cloudStore);
+        state.chats = cloudChatsList(state.cloudStore);
+      }
+      toast('Чат переименован');
+    } catch (e) {
+      toast('Не удалось переименовать чат: ' + e.message, true);
+    } finally {
+      state.renamingBusy = false;
+      renderChatList();
+      setDocumentTitle();
+    }
   }
 
-  function applyServerState(data) {
-    if (!data) return;
-    if (data.status) updateStatus(data.status);
-    if (Array.isArray(data.chats)) state.chats = data.chats;
-    if (data.active !== undefined) state.activeId = data.active;
-    if (data.chat) {
-      state.activeId = data.chat.id;
-      state.messages = Array.isArray(data.chat.messages) ? data.chat.messages : [];
-    }
-    renderChatList();
-    setActiveChatTitle();
+  function cloudPickActive(store) {
+    const list = cloudChatsList(store);
+    if (store.active && store.chats[store.active]) return store.active;
+    return list.length ? list[0].id : null;
   }
 
   async function selectChat(id) {
-    if (state.busy) return;
+    if (state.busy) { toast('Сначала дождись окончания ответа или останови генерацию', true); return; }
     closeMobileSidebar();
-    if (id === state.activeId && state.messages.length) {
-      focusInput();
-      return;
-    }
+    if (state.renamingId) { state.renamingId = null; }
+    if (id === state.activeId) { renderChatList(); focusInput(); return; }
     try {
-      const data = await api('/api/chats/' + encodeURIComponent(id) + '/select', { method: 'POST', body: {} });
-      state.typing = null;
-      applyServerState(data);
-      await hydrateImages();
-      renderMessages(true);
+      if (state.driver === 'server') {
+        const data = await serverApi('/api/chats/' + encodeURIComponent(id) + '/select', { method: 'POST', body: {} });
+        applyServerState(data);
+        if (data && data.status) applyServerStatus(data.status);
+      } else {
+        const store = state.cloudStore, c = store.chats[id];
+        if (!c) { toast('Чат не найден', true); return; }
+        store.active = id;
+        saveCloudStore(store);
+        state.activeId = id;
+        state.messages = c.messages.map((m) => Object.assign({}, m));
+        expandedUsers.clear();
+      }
+      renderAll(false);
+      els.chatScroll.scrollTop = els.chatScroll.scrollHeight;
       focusInput();
     } catch (e) {
       toast('Не удалось открыть чат: ' + e.message, true);
     }
   }
 
-  async function newChat() {
-    if (state.busy) return;
+  function newChat() {
+    if (state.busy) { toast('Сначала дождись окончания ответа или останови генерацию', true); return; }
     closeMobileSidebar();
-    const cur = state.chats.find((c) => c.id === state.activeId);
-    if (cur && (!cur.count || cur.count === 0)) {
-      clearAttachment();
-      els.input.value = '';
-      autoGrow();
-      updateSendState();
-      focusInput();
-      return;
+    state.renamingId = null;
+    if (!state.activeId && !state.messages.length) { focusInput(); return; }
+    state.activeId = null;
+    state.messages = [];
+    expandedUsers.clear();
+    if (state.driver === 'cloud') {
+      state.cloudStore.active = null;
+      saveCloudStore(state.cloudStore);
     }
-    try {
-      const data = await api('/api/chats', { method: 'POST', body: {} });
-      state.typing = null;
-      applyServerState(data);
-      await hydrateImages();
-      renderMessages(false);
-      els.chatScroll.scrollTop = 0;
-      clearAttachment();
-      els.input.value = '';
-      autoGrow();
-      updateSendState();
-      focusInput();
-    } catch (e) {
-      toast('Не удалось создать чат: ' + e.message, true);
-    }
+    els.input.value = '';
+    autoGrow();
+    renderAll(false);
+    els.chatScroll.scrollTop = 0;
+    focusInput();
   }
 
   async function deleteChat(id) {
-    if (state.busy) return;
+    if (state.busy) { toast('Сначала дождись окончания ответа или останови генерацию', true); return; }
+    const cur = state.chats.find((c) => c.id === id);
+    const title = cur ? cur.title : 'этот чат';
+    if (!window.confirm('Удалить чат «' + title + '»? Это действие нельзя отменить.')) return;
     try {
-      await forgetChatImages(id);
-      const data = await api('/api/chats/' + encodeURIComponent(id), { method: 'DELETE' });
-      state.typing = null;
-      applyServerState(data);
-      await hydrateImages();
-      renderMessages(true);
+      if (state.driver === 'server') {
+        const data = await serverApi('/api/chats/' + encodeURIComponent(id), { method: 'DELETE' });
+        state.chats = Array.isArray(data.chats) ? data.chats : [];
+        state.activeId = data.active || null;
+        state.messages = data.chat && Array.isArray(data.chat.messages) ? data.chat.messages.map((m) => Object.assign({}, m)) : [];
+        expandedUsers.clear();
+        if (data.status) applyServerStatus(data.status);
+      } else {
+        const store = state.cloudStore;
+        delete store.chats[id];
+        if (store.active === id) store.active = null;
+        saveCloudStore(store);
+        state.chats = cloudChatsList(store);
+        state.activeId = cloudPickActive(store);
+        if (state.activeId) { store.active = state.activeId; saveCloudStore(store); state.messages = store.chats[state.activeId].messages.map((m) => Object.assign({}, m)); }
+        else state.messages = [];
+        expandedUsers.clear();
+      }
+      renderAll(false);
+      if (state.messages.length) els.chatScroll.scrollTop = els.chatScroll.scrollHeight;
       toast('Чат удалён');
     } catch (e) {
       toast('Не удалось удалить чат: ' + e.message, true);
     }
   }
 
-  /* ---------------------------- messages UI ---------------------------- */
-  function scrollToBottom(smooth) {
-    const el = els.chatScroll;
-    requestAnimationFrame(() => {
-      el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
-    });
+  function renderAll(scroll) {
+    if (state.renamingId && !state.chats.some((c) => c.id === state.renamingId)) state.renamingId = null;
+    renderChatList();
+    setDocumentTitle();
+    setContextFromMessages();
+    renderMessages(scroll);
+    renderStatus();
+    updateSendState();
   }
 
+  /* ------------------------------ messages UI -------------------------- */
   function assistantAvatar() {
     const av = document.createElement('div');
     av.className = 'avatar assistant-avatar';
     const img = document.createElement('img');
-    img.src = '/static/avatar.svg';
-    img.alt = 'Минио';
-    img.width = 32;
-    img.height = 32;
+    img.src = 'avatar.svg'; img.alt = 'Жёлтое солнце'; img.width = 34; img.height = 34;
     av.appendChild(img);
     return av;
   }
 
-  function messageNode(m, idx) {
-    if (m.role === 'user') {
-      const row = document.createElement('div');
-      row.className = 'msg user';
-      const bubble = document.createElement('div');
-      bubble.className = 'bubble';
-      bubble.textContent = m.text || '';
-      if (m.image) {
-        const img = document.createElement('img');
-        img.className = 'msg-image';
-        img.src = m.image;
-        img.alt = 'Прикреплённое фото';
-        bubble.appendChild(document.createElement('br'));
-        bubble.appendChild(img);
-      } else if (m.kind === 'photo' && m.image_name) {
-        const ph = document.createElement('span');
-        ph.className = 'msg-image-missing';
-        ph.textContent = '📷 ' + m.image_name + ' · превью хранится только в этом браузере';
-        bubble.appendChild(document.createElement('br'));
-        bubble.appendChild(ph);
-      }
-      row.appendChild(bubble);
-      return row;
+  function userNode(m, idx) {
+    const row = document.createElement('div');
+    row.className = 'msg user';
+    const body = document.createElement('div');
+    body.className = 'msg-body';
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble' + (m.pending ? ' pending-user' : '');
+    const full = String(m.text || '');
+    const isLong = full.length > 560 || (full.match(/\n/g) || []).length > 10;
+    if (isLong && !state.expandedUsers.has(idx)) {
+      let cut = 500;
+      const nl = full.indexOf('\n', 300);
+      const sp = full.lastIndexOf(' ', 500);
+      if (nl > 0 && nl < 520) cut = nl; else if (sp > 300) cut = sp;
+      bubble.appendChild(document.createTextNode(full.slice(0, cut) + '…'));
+      const more = document.createElement('button');
+      more.type = 'button'; more.className = 'user-more';
+      more.textContent = 'Показать полностью · ' + fmtNum(full.length) + ' симв.';
+      more.addEventListener('click', () => {
+        state.expandedUsers.add(idx);
+        bubble.textContent = full;
+      });
+      bubble.appendChild(more);
+    } else {
+      bubble.textContent = full;
     }
-    // assistant
+    body.appendChild(bubble);
+    row.appendChild(body);
+    return row;
+  }
+
+  function assistantNode(m, idx, isLast) {
     const row = document.createElement('div');
     row.className = 'msg assistant';
     row.appendChild(assistantAvatar());
-
     const body = document.createElement('div');
-    body.className = 'body';
+    body.className = 'msg-body';
 
-    const head = document.createElement('div');
-    head.className = 'msg-head';
-    const name = document.createElement('span');
-    name.className = 'msg-name';
-    name.textContent = 'Minio';
-    head.appendChild(name);
-    if (m.time) {
-      const tm = document.createElement('span');
-      tm.className = 'msg-time';
-      tm.textContent = timeLabel(m.time);
-      head.appendChild(tm);
+    const meta = document.createElement('div');
+    meta.className = 'msg-meta';
+    const name = document.createElement('span'); name.textContent = 'Minio';
+    meta.appendChild(name);
+    if (m.time) { const tm = document.createElement('span'); tm.textContent = timeLabel(m.time); meta.appendChild(tm); }
+    if (m.stopped) { const tag = document.createElement('span'); tag.className = 'meta-tag'; tag.textContent = 'остановлено'; meta.appendChild(tag); }
+    if (m.usage && m.usage.completion_tokens) {
+      const tag = document.createElement('span'); tag.className = 'meta-tag'; tag.textContent = fmtNum(m.usage.completion_tokens) + ' ток.';
+      meta.appendChild(tag);
     }
-    body.appendChild(head);
+    body.appendChild(meta);
 
-    if (m.notice) {
-      const nt = document.createElement('div');
-      nt.className = 'notice';
-      const ic = document.createElement('span');
-      ic.innerHTML = SVG.search;
-      ic.style.display = 'inline-flex';
-      const tx = document.createElement('span');
-      tx.textContent = m.notice;
-      nt.appendChild(ic);
-      nt.appendChild(tx);
-      body.appendChild(nt);
-    }
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble markdown' + (m.error ? ' error-text' : '');
+    if (m.text) bubble.innerHTML = renderMarkdown(m.text);
+    else if (m.error) bubble.textContent = m.text || 'Ошибка';
+    body.appendChild(bubble);
 
-    const md = document.createElement('div');
-    md.className = 'markdown';
-    md.innerHTML = renderMarkdown(m.text || '');
-    body.appendChild(md);
+    if (m.note) { const note = document.createElement('div'); note.className = 'msg-note'; note.textContent = m.note; body.appendChild(note); }
 
-    if (!m.localError) {
-      const acts = document.createElement('div');
-      acts.className = 'msg-actions';
+    const acts = document.createElement('div');
+    acts.className = 'msg-actions';
+    if (m.text && !m.error) {
       const copy = document.createElement('button');
-      copy.type = 'button';
-      copy.className = 'msg-act';
-      copy.dataset.copyIdx = String(idx);
+      copy.type = 'button'; copy.className = 'msg-act act-copy';
       copy.innerHTML = SVG.copy + '<span>Копировать</span>';
-      copy.addEventListener('click', () => copyMessage(idx, copy));
+      copy.addEventListener('click', () => copyMessage(m, copy));
       acts.appendChild(copy);
-      body.appendChild(acts);
     }
-
+    if (isLast && !state.busy && !m.error) {
+      const regen = document.createElement('button');
+      regen.type = 'button'; regen.className = 'msg-act act-regen';
+      regen.title = 'Сгенерировать ответ заново';
+      regen.innerHTML = SVG.regen + '<span>Перегенерировать</span>';
+      regen.addEventListener('click', regenerate);
+      acts.appendChild(regen);
+    }
+    body.appendChild(acts);
     row.appendChild(body);
     return row;
   }
@@ -705,570 +925,1274 @@
     row.className = 'msg assistant';
     row.appendChild(assistantAvatar());
     const body = document.createElement('div');
-    body.className = 'body';
-    const head = document.createElement('div');
-    head.className = 'msg-head';
-    const name = document.createElement('span');
-    name.className = 'msg-name';
-    name.textContent = 'Minio';
-    head.appendChild(name);
-    body.appendChild(head);
-    const typ = document.createElement('div');
-    typ.className = 'typing';
-    const dots = document.createElement('span');
-    dots.className = 'typing-dots';
+    body.className = 'msg-body';
+    const meta = document.createElement('div');
+    meta.className = 'msg-meta';
+    const name = document.createElement('span'); name.textContent = 'Minio';
+    meta.appendChild(name);
+    body.appendChild(meta);
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble pending';
+    const dots = document.createElement('span'); dots.className = 'typing-dots';
     dots.innerHTML = '<i></i><i></i><i></i>';
-    const tx = document.createElement('span');
-    tx.textContent = label || 'Печатаю…';
-    typ.appendChild(dots);
-    typ.appendChild(tx);
-    body.appendChild(typ);
+    bubble.appendChild(dots);
+    if (label) {
+      const tx = document.createElement('span');
+      tx.textContent = label; tx.style.marginLeft = '8px'; tx.style.fontSize = '13px'; tx.style.color = 'var(--muted)';
+      bubble.appendChild(tx);
+    }
+    body.appendChild(bubble);
     row.appendChild(body);
     return row;
   }
 
   function renderMessages(scroll) {
-    const hasChat = state.messages.length > 0 || !!state.typing;
+    const hasChat = state.messages.length > 0 || state.busy;
     els.welcome.hidden = hasChat;
     els.messages.innerHTML = '';
-    state.messages.forEach((m, i) => els.messages.appendChild(messageNode(m, i)));
-    if (state.typing) els.messages.appendChild(typingNode(state.typing));
+    state.messages.forEach((m, i) => {
+      if (m.role === 'user') els.messages.appendChild(userNode(m, i));
+      else {
+        const isLast = i === state.messages.length - 1 || !state.messages.slice(i + 1).some((x) => x.role === 'assistant');
+        els.messages.appendChild(assistantNode(m, i, isLast && !state.busy));
+      }
+    });
     if (hasChat && scroll !== false) scrollToBottom(scroll === true);
   }
 
-  async function copyMessage(idx, btn) {
-    const m = state.messages[idx];
-    if (!m) return;
-    const text = m.text || '';
-    let ok = false;
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(text);
-        ok = true;
-      }
-    } catch (e) { /* fallback ниже */ }
-    if (!ok) {
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        ok = document.execCommand('copy');
-        document.body.removeChild(ta);
-      } catch (e) { ok = false; }
-    }
+  async function copyMessage(m, btn) {
+    const ok = await copyText(String(m.text || ''));
     if (ok) {
+      const old = btn.innerHTML;
       btn.innerHTML = SVG.check + '<span>Скопировано</span>';
-      setTimeout(() => { btn.innerHTML = SVG.copy + '<span>Копировать</span>'; }, 1600);
+      setTimeout(() => { btn.innerHTML = old; }, 1600);
     } else {
-      toast('Не удалось скопировать', true);
+      toast('Не удалось скопировать текст', true);
     }
   }
 
-  /* ----------------------------- composer ------------------------------ */
+  /* ------------------------------ composer ----------------------------- */
   function autoGrow() {
     const ta = els.input;
     ta.style.height = 'auto';
-    ta.style.height = Math.min(ta.scrollHeight, 200) + 'px';
+    ta.style.height = Math.min(ta.scrollHeight || 24, 180) + 'px';
   }
-
+  function isReady() { return state.driver === 'cloud' || !!state.ready; }
   function updateSendState() {
+    if (state.busy) {
+      els.sendBtn.disabled = false;
+      els.sendBtn.classList.add('stop');
+      els.sendBtn.title = 'Остановить генерацию';
+      els.sendBtn.setAttribute('aria-label', 'Остановить генерацию');
+      els.sendBtn.innerHTML = '<span class="stop-square"></span>';
+      return;
+    }
+    els.sendBtn.classList.remove('stop');
+    els.sendBtn.title = 'Отправить';
+    els.sendBtn.setAttribute('aria-label', 'Отправить');
+    els.sendBtn.innerHTML = SVG.send;
     const hasText = els.input.value.trim().length > 0;
-    els.sendBtn.disabled = state.busy || (!hasText && !state.attached);
-    els.sendBtn.classList.toggle('busy', state.busy);
+    els.sendBtn.disabled = !isReady() || !hasText;
   }
 
-  function focusInput() {
-    try { els.input.focus({ preventScroll: true }); } catch (e) { els.input.focus(); }
-  }
-
-  function currentMessageForServer() {
-    const raw = els.input.value.trim();
-    if (!raw) return '';
-    if (state.mode && !/^\s*(1|2)\s*[:;]/i.test(raw)) {
-      return state.mode + raw;
-    }
-    return raw;
-  }
-
-  function setMode(mode) {
-    state.mode = mode || '';
-    localStorage.setItem('minio.mode', state.mode);
-    renderModeChips();
-  }
-
-  function renderModeChips() {
-    els.modeChips.querySelectorAll('.chip').forEach((ch) => {
-      ch.classList.toggle('active', (ch.dataset.mode || '') === state.mode);
-    });
-  }
-
-  function clearAttachment() {
-    state.attached = null;
-    els.attachPreview.hidden = true;
-    els.attachThumb.removeAttribute('src');
-    els.attachName.textContent = '';
-    els.fileInput.value = '';
-    updateSendState();
-  }
-
-  function attachFile(file) {
-    if (!file) return;
-    if (!file.type || !file.type.startsWith('image/')) {
-      toast('Можно прикрепить только фото (jpg, png, webp, bmp, gif, tiff)', true);
-      return;
-    }
-    if (file.size > 20 * 1024 * 1024) {
-      toast('Фото больше 20 МБ — выбери файл поменьше', true);
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = String(reader.result || '');
-      state.attached = {
-        name: file.name || 'photo.jpg',
-        dataUrl,
-        data: dataUrl.includes(',') ? dataUrl.split(',', 2)[1] : dataUrl,
-      };
-      els.attachThumb.src = dataUrl;
-      els.attachName.textContent = state.attached.name;
-      els.attachPreview.hidden = false;
-      updateSendState();
-      focusInput();
-    };
-    reader.onerror = () => toast('Не удалось прочитать файл', true);
-    reader.readAsDataURL(file);
-  }
-
-  async function send() {
+  async function sendMessage() {
     if (state.busy) return;
+    if (!isReady()) { toast('Модель ещё загружается — подожди немного', true); return; }
     const raw = els.input.value.trim();
-    if (!raw && !state.attached) return;
+    if (!raw) return;
+    if (raw.length > Number(els.input.maxLength || 600000)) { toast('Слишком длинное сообщение', true); return; }
 
-    const chatId = state.activeId;
-
-    if (state.attached) {
-      const att = state.attached;
-      state.attached = null;
-      els.attachPreview.hidden = true;
-      els.input.value = '';
-      autoGrow();
-      await sendPhoto(chatId, att, raw);
-      return;
-    }
-
-    const message = currentMessageForServer();
+    const snapshot = snapshotState();
     els.input.value = '';
     autoGrow();
+    closeMobileSidebar();
 
-    const kind = message.startsWith('/') ? 'command' : 'chat';
-    state.messages.push({ role: 'user', text: message, kind, time: Math.floor(Date.now() / 1000) });
+    const now = Math.floor(Date.now() / 1000);
+    state.messages.push({ role: 'user', text: raw, time: now, pending: true });
+    if (state.driver === 'cloud') cloudEnsureChat(raw);
     state.busy = true;
-    state.typing = kind === 'command' ? 'Выполняю…' : 'Думаю…';
-    updateSendState();
     renderMessages(true);
-
-    try {
-      const data = await api('/api/chat', { method: 'POST', body: { chat_id: chatId, message } });
-      state.busy = false;
-      state.typing = null;
-      applyServerState(data);
-      await hydrateImages();
-      renderMessages(true);
-    } catch (e) {
-      state.busy = false;
-      state.typing = null;
-      state.messages.push({
-        role: 'assistant',
-        kind: 'chat',
-        text: '⚠️ Не получилось получить ответ: ' + e.message,
-        time: Math.floor(Date.now() / 1000),
-        localError: true,
-      });
-      renderMessages(true);
-      toast('Ошибка: ' + e.message, true);
-    }
     updateSendState();
-    focusInput();
+
+    const body = { chat_id: state.activeId || null, message: raw };
+    await runStream(body, { snapshot, isRegenerate: false });
   }
 
-  async function sendPhoto(chatId, att, question) {
-    const userText = question || 'Опиши это фото';
-    const imageKey = 'img_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
-    // Превью остаётся только в браузере (IndexedDB), сервер фото на диск не пишет.
-    state.images.set(imageKey, att.dataUrl);
-    await imgStore(imageKey, att.dataUrl);
-    state.messages.push({
-      role: 'user', text: userText, kind: 'photo',
-      time: Math.floor(Date.now() / 1000), image: att.dataUrl,
-      image_key: imageKey, image_name: att.name,
-    });
+  async function regenerate() {
+    if (state.busy || !isReady()) return;
+    const lastUserIdx = (() => { for (let i = state.messages.length - 1; i >= 0; i--) if (state.messages[i].role === 'user') return i; return -1; })();
+    if (lastUserIdx < 0) { toast('Нет вопроса для повторного ответа', true); return; }
+    if (state.driver === 'server' && !state.activeId) return;
+    const snapshot = snapshotState();
+    // Убираем хвост из ответов ассистента (и ошибок), оставляем вопрос пользователя.
+    while (state.messages.length > lastUserIdx + 1) state.messages.pop();
+    state.messages[lastUserIdx].pending = true;
     state.busy = true;
-    state.typing = 'Смотрю фото…';
-    updateSendState();
     renderMessages(true);
+    updateSendState();
+    const body = state.driver === 'server'
+      ? { chat_id: state.activeId, regenerate: true }
+      : { chat_id: state.activeId, regenerate: true, message: state.messages[lastUserIdx].text };
+    await runStream(body, { snapshot, isRegenerate: true });
+  }
 
+  function snapshotState() {
+    return {
+      activeId: state.activeId,
+      chats: state.chats.map((c) => Object.assign({}, c)),
+      messages: state.messages.map((m) => Object.assign({}, m)),
+      cloud: state.driver === 'cloud' ? JSON.parse(JSON.stringify(state.cloudStore)) : null,
+    };
+  }
+  function restoreSnapshot(snap) {
+    if (!snap) return;
+    state.activeId = snap.activeId;
+    state.chats = snap.chats;
+    state.messages = snap.messages;
+    if (snap.cloud) { state.cloudStore = snap.cloud; saveCloudStore(state.cloudStore); }
+    expandedUsers.clear();
+  }
+
+  /* ------------------------------ streaming ---------------------------- */
+  function nowIso() { return new Date().toISOString().slice(0, 19); }
+  function nowSec() { return Math.floor(Date.now() / 1000); }
+  function isAbort(e, st) { return !!(st && st.aborted) || (e && (e.name === 'AbortError' || e.code === 20)); }
+  function cancelRaf(st) { if (st && st.raf) { cancelAnimationFrame(st.raf); st.raf = 0; } }
+  function clearPending() { for (const m of state.messages) { if (m && m.pending) delete m.pending; } }
+
+  function finishStreamUI() {
+    state.busy = false; state.stream = null; state.controller = null;
+    updateSendState();
+    renderContextMeter();
+  }
+
+  function onDelta(st, piece) {
+    if (!piece || state.stream !== st) return;
+    if (st.phase === 'placeholder') {
+      st.phase = 'streaming';
+      if (st.bubble) {
+        st.bubble.classList.remove('pending');
+        st.bubble.classList.add('markdown', 'streaming');
+        st.bubble.innerHTML = '';
+      }
+    }
+    st.text += piece;
+    if (st.bubble && !st.raf) {
+      const stick = nearBottom();
+      st.raf = requestAnimationFrame(() => {
+        st.raf = 0;
+        if (state.stream !== st || !st.bubble) return;
+        st.bubble.innerHTML = renderMarkdown(st.text);
+        if (stick) scrollToBottom(false);
+      });
+    }
+  }
+
+  function stopStreaming() {
+    const st = state.stream;
+    if (!st) return;
+    st.aborted = true;
+    try { st.controller.abort(); } catch (e) { /* ignore */ }
+  }
+
+  async function runStream(body, ctx) {
+    const ctrl = new AbortController();
+    const st = {
+      driver: state.driver, body, controller: ctrl, aborted: false, phase: 'placeholder', text: '',
+      meta: null, raf: 0, row: null, bubble: null, ctx, trimmedNotified: false, chatId: state.activeId,
+    };
+    state.controller = ctrl;
+    state.stream = st;
+    const row = typingNode('Думаю…');
+    els.messages.appendChild(row);
+    st.row = row;
+    st.bubble = row.querySelector('.bubble');
+    scrollToBottom(true);
     try {
-      const data = await api('/api/photo', {
+      if (state.driver === 'server') await runServerStream(st);
+      else await runCloudStream(st);
+    } catch (e) {
+      if (state.stream !== st) return;
+      if (isAbort(e, st)) { onAbort(st); return; }
+      if (st.driver === 'server') { if (!st.meta) onServerBeforeMetaError(st, (e && e.message) || 'Ошибка'); else onServerMidErrorEvent(st, (e && e.message) || 'Ошибка'); }
+      else onCloudError(st, (e && e.message) || 'Ошибка');
+    }
+  }
+
+  /* ---- server stream ---- */
+  function onServerMeta(st, ev) {
+    st.meta = ev;
+    if (ev.chat_id) { state.activeId = ev.chat_id; st.chatId = ev.chat_id; }
+    clearPending();
+    if (ev.trimmed > 0 && !st.trimmedNotified) {
+      st.trimmedNotified = true;
+      toast('В окно ' + formatK(ev.context || 204800) + ' не поместились старые сообщения (обрезано ' + fmtNum(ev.trimmed) + ') — модель видит только последние.', true);
+    }
+    if (ev.chat_id) {
+      let c = state.chats.find((x) => x.id === ev.chat_id);
+      if (!c) {
+        c = { id: ev.chat_id, title: ev.title || 'Новый чат', updated_ts: Date.now() / 1000, count: state.messages.length };
+        state.chats.unshift(c);
+      } else if (ev.title) {
+        c.title = ev.title;
+      }
+      c.updated_ts = Date.now() / 1000;
+      state.chats.sort((a, b) => tsOf(b) - tsOf(a));
+    }
+    if (Number(ev.prompt_tokens) > 0) state.contextTokens = Number(ev.prompt_tokens);
+    renderChatList();
+    setDocumentTitle();
+    renderContextMeter();
+  }
+
+  async function runServerStream(st) {
+    let res;
+    try {
+      res = await fetch(serverBase() + '/api/chat/stream', {
         method: 'POST',
-        body: { chat_id: chatId, filename: att.name, data: att.data, question, image_key: imageKey },
+        headers: serverHeaders({ 'Content-Type': 'application/json', Accept: 'text/event-stream' }),
+        body: JSON.stringify(st.body),
+        signal: st.controller.signal,
       });
-      state.busy = false;
-      state.typing = null;
-      applyServerState(data);
-      await hydrateImages();
-      renderMessages(true);
+      captureSession(res);
     } catch (e) {
-      state.busy = false;
-      state.typing = null;
-      state.messages.push({
-        role: 'assistant',
-        kind: 'photo',
-        text: '⚠️ Не получилось посмотреть фото: ' + e.message,
-        time: Math.floor(Date.now() / 1000),
-        localError: true,
-      });
-      renderMessages(true);
-      toast('Ошибка: ' + e.message, true);
+      if (isAbort(e, st)) { onAbort(st); return; }
+      onServerBeforeMetaError(st, (e && e.message) || 'Нет связи с сервером');
+      return;
     }
-    updateSendState();
+    if (!res.ok) {
+      let msg = 'HTTP ' + res.status;
+      try {
+        const ct = res.headers.get('content-type') || '';
+        if (ct.includes('json')) { const d = await res.json(); if (d && d.error) msg = d.error; }
+        else { const t = await res.text(); if (t) msg = t.slice(0, 300); }
+      } catch (e) { /* ignore */ }
+      onServerBeforeMetaError(st, msg);
+      return;
+    }
+    if (!res.body) { onServerBeforeMetaError(st, 'Сервер не прислал поток ответа'); return; }
+    let buf = '', metaSeen = false, doneEv = null, errEv = '', netErr = '';
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf('\n\n')) !== -1) {
+          const block = buf.slice(0, i);
+          buf = buf.slice(i + 2);
+          for (const line of block.split('\n')) {
+            if (!line.startsWith('data:')) continue;
+            const raw = line.slice(5).trim();
+            if (!raw) continue;
+            let ev;
+            try { ev = JSON.parse(raw); } catch (e) { continue; }
+            if (ev.type === 'meta') { metaSeen = true; onServerMeta(st, ev); }
+            else if (ev.type === 'delta') { onDelta(st, ev.text || ''); }
+            else if (ev.type === 'error') { errEv = ev.message || 'Ошибка модели'; }
+            else if (ev.type === 'done') { doneEv = ev; }
+          }
+        }
+      }
+    } catch (e) {
+      if (isAbort(e, st)) { onAbort(st); return; }
+      netErr = (e && e.message) || 'Соединение прервалось';
+    }
+    if (state.stream !== st) return;
+    if (st.aborted) { onAbort(st); return; }
+    if (doneEv) { onServerDone(st, doneEv); return; }
+    if (errEv) { onServerMidErrorEvent(st, errEv); return; }
+    if (!metaSeen) { onServerBeforeMetaError(st, netErr || 'Сервер закрыл соединение без ответа'); return; }
+    onServerNetDrop(st, netErr || 'Соединение с сервером прервалось');
+  }
+
+  function onServerDone(st, ev) {
+    cancelRaf(st);
+    const u = ev.usage || {};
+    const tot = Number(u.total_tokens) || (Number(u.prompt_tokens) || 0) + (Number(u.completion_tokens) || 0);
+    if (Array.isArray(ev.chats)) state.chats = ev.chats;
+    if (ev.chat_id) state.activeId = ev.chat_id;
+    if (ev.chat && Array.isArray(ev.chat.messages)) {
+      state.messages = ev.chat.messages.map((m) => Object.assign({}, m));
+      expandedUsers.clear();
+    }
+    if (tot > 0) {
+      const lim = Number(ev.context || (state.status && state.status.context) || 204800);
+      state.contextTokens = Math.min(lim, tot);
+    }
+    if (ev.trimmed > 0 && !st.trimmedNotified) {
+      st.trimmedNotified = true;
+      toast('В окно ' + formatK(ev.context || 204800) + ' не поместились старые сообщения — модель видит только последние.', true);
+    }
+    finishStreamUI();
+    renderAll(true);
     focusInput();
   }
 
-  /* ------------------------------ modals ------------------------------- */
+  function onServerBeforeMetaError(st, msg) {
+    cancelRaf(st);
+    const snap = st.ctx && st.ctx.snapshot;
+    restoreSnapshot(snap);
+    finishStreamUI();
+    renderAll(false);
+    scrollToBottom(true);
+    if (st.driver === 'server' && !(st.ctx && st.ctx.isRegenerate) && st.body && st.body.message && !els.input.value.trim()) {
+      els.input.value = st.body.message;
+      autoGrow();
+      updateSendState();
+    }
+    toast('Ошибка: ' + msg, true);
+    focusInput();
+  }
+
+  function onServerMidErrorEvent(st, msg) {
+    cancelRaf(st);
+    clearPending();
+    const t = nowSec();
+    if (st.text) {
+      state.messages.push({ role: 'assistant', text: st.text, time: t, stopped: true, model: (st.meta && st.meta.model) || '', note: 'Ошибка модели: ' + msg });
+    } else {
+      state.messages.push({ role: 'assistant', text: 'Ошибка: ' + msg, error: true, time: t });
+    }
+    const c = state.chats.find((x) => x.id === (st.meta && st.meta.chat_id || state.activeId));
+    if (c) { c.updated_ts = Date.now() / 1000; c.count = state.messages.length; }
+    finishStreamUI();
+    renderAll(true);
+    toast('Ошибка: ' + msg, true);
+    focusInput();
+  }
+
+  function onServerNetDrop(st, msg) {
+    cancelRaf(st);
+    clearPending();
+    const t = nowSec();
+    if (st.text) {
+      state.messages.push({ role: 'assistant', text: st.text, time: t, stopped: true, model: (st.meta && st.meta.model) || '', note: 'Соединение прервалось — сохранена видимая часть ответа.' });
+    } else {
+      state.messages.push({ role: 'assistant', text: 'Ошибка: ' + msg, error: true, time: t });
+    }
+    const c = state.chats.find((x) => x.id === (st.meta && st.meta.chat_id || state.activeId));
+    if (c) { c.updated_ts = Date.now() / 1000; c.count = state.messages.length; }
+    const chatId = st.chatId || state.activeId;
+    finishStreamUI();
+    renderAll(true);
+    toast('Ошибка: ' + msg, true);
+    if (chatId) syncAfterStop(chatId, 700, 0);
+  }
+
+  function syncAfterStop(chatId, delay, attempt) {
+    if (delay == null) delay = 700;
+    if (attempt == null) attempt = 0;
+    setTimeout(async () => {
+      if (state.driver !== 'server' || !chatId) return;
+      if (state.busy) { if (attempt < 6) syncAfterStop(chatId, 1200, attempt + 1); return; }
+      try {
+        const [one, list] = await Promise.all([
+          serverApi('/api/chats/' + encodeURIComponent(chatId)),
+          serverApi('/api/chats'),
+        ]);
+        if (state.driver !== 'server') return;
+        if (Array.isArray(list && list.chats)) state.chats = list.chats;
+        const serverMsgs = one && one.chat && Array.isArray(one.chat.messages) ? one.chat.messages : null;
+        const hasReply = serverMsgs && serverMsgs.length && serverMsgs[serverMsgs.length - 1].role === 'assistant';
+        if (hasReply) {
+          if (state.activeId === chatId) {
+            const localLast = state.messages[state.messages.length - 1];
+            const srvLast = serverMsgs[serverMsgs.length - 1];
+            if (!localLast || localLast.role !== 'assistant' || localLast.text !== srvLast.text || !localLast.stopped) {
+              state.messages = serverMsgs.map((m) => Object.assign({}, m));
+              expandedUsers.clear();
+              if (state.renamingId !== chatId) renderAll(false);
+            }
+          }
+          renderChatList();
+          setDocumentTitle();
+          renderContextMeter();
+        } else {
+          renderChatList();
+          setDocumentTitle();
+          if (attempt < 5) syncAfterStop(chatId, Math.min(3000, delay * 1.6), attempt + 1);
+        }
+      } catch (e) { /* тихо: следующий шаг или пользователь сам обновит */ }
+    }, delay);
+  }
+
+  /* ---- cloud stream ---- */
+  function cloudEnsureChat(firstText) {
+    const store = state.cloudStore;
+    let cid = state.activeId;
+    if (!cid || !store.chats[cid]) {
+      cid = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+      store.chats[cid] = {
+        id: cid, title: truncateTitle(firstText), created: nowIso(), updated: nowIso(),
+        updated_ts: Date.now() / 1000, messages: [],
+      };
+      state.activeId = cid;
+    }
+    const c = store.chats[cid];
+    if ((!c.title || c.title === 'Новый чат') && firstText) c.title = truncateTitle(firstText);
+    c.updated_ts = Date.now() / 1000;
+    c.updated = nowIso();
+    store.active = cid;
+    state.chats = cloudChatsList(store);
+    return c;
+  }
+
+  function cloudCommit() {
+    const store = state.cloudStore;
+    const cid = state.activeId;
+    if (!cid || !store.chats[cid]) return;
+    const chat = store.chats[cid];
+    clearPending();
+    chat.messages = state.messages
+      .filter((m) => !m.error && (m.role === 'user' || m.role === 'assistant') && String(m.text || '') !== '')
+      .map((m) => {
+        const o = { role: m.role, text: String(m.text || ''), time: m.time || nowSec() };
+        if (m.stopped) o.stopped = true;
+        return o;
+      });
+    const firstUser = chat.messages.find((m) => m.role === 'user');
+    if (firstUser) chat.title = truncateTitle(firstUser.text);
+    chat.updated_ts = Date.now() / 1000;
+    chat.updated = nowIso();
+    store.active = cid;
+    saveCloudStore(store);
+    state.chats = cloudChatsList(store);
+  }
+
+  function buildCloudPayload(st) {
+    const sys = String(state.settings.system_prompt || '').trim() || DEFAULT_SYSTEM_PROMPT;
+    const hist = state.messages
+      .filter((m) => !m.error && (m.role === 'user' || m.role === 'assistant') && String(m.text || '') !== '')
+      .map((m) => ({ role: m.role, content: String(m.text || '') }));
+    if (!hist.length || hist[hist.length - 1].role !== 'user') throw new Error('Нет сообщения пользователя для отправки.');
+    const last = hist[hist.length - 1];
+    if (sys.length + last.content.length > CLOUD_MAX_CHARS) {
+      throw new Error('Сообщение вместе с системным промптом не помещается в онлайн-демо (' + fmtNum(sys.length + last.content.length) + ' из 16 000 символов). Сократи текст или подключи локальный сервер Minio 200K — там нативное окно 200K токенов.');
+    }
+    let total = sys.length + last.content.length;
+    const kept = [last];
+    for (let i = hist.length - 2; i >= 0; i--) {
+      const len = hist[i].content.length;
+      if (total + len > CLOUD_MAX_CHARS) break;
+      kept.unshift(hist[i]);
+      total += len;
+    }
+    while (kept.length && kept[0].role !== 'user') kept.shift();
+    const trimmed = hist.length - kept.length;
+    const messages = [{ role: 'system', content: sys }].concat(kept);
+    const clamp = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
+    const body = {
+      model: CLOUD_MODEL,
+      messages,
+      stream: true,
+      max_tokens: Math.round(clamp(state.settings.max_tokens, 32, 2048, 1024)),
+      temperature: clamp(state.settings.temperature, 0, 2, 0.7),
+      top_p: clamp(state.settings.top_p, 0.1, 1, 0.9),
+    };
+    return { body, trimmed, chars: total };
+  }
+
+  function friendlyCloudError(e) {
+    const m = (e && e.message) || '';
+    if (/Failed to fetch|NetworkError|Load failed|network/i.test(m)) {
+      return 'Не удалось связаться с онлайн-демо (нет интернета или сервис недоступен). Попробуй ещё раз или подключи локальный сервер Minio 200K.';
+    }
+    return m || 'Ошибка соединения с онлайн-демо.';
+  }
+  function cloudHttpMessage(status) {
+    if (status === 413) return 'Слишком длинный запрос для онлайн-демо (лимит ≈16 000 символов). Сократи сообщение или подключи локальный сервер Minio 200K — там нативное окно 200K токенов.';
+    if (status === 429) return 'Онлайн-демо перегружено или исчерпан лимит запросов. Подожди минуту и попробуй снова или подключи локальный сервер Minio 200K.';
+    if (status === 401 || status === 403) return 'Онлайн-демо отклонило запрос (HTTP ' + status + '). Попробуй позже или подключи локальный сервер Minio 200K.';
+    if (status >= 500) return 'Онлайн-демо временно недоступно (HTTP ' + status + '). Попробуй позже или подключи локальный сервер Minio 200K.';
+    return 'Онлайн-демо ответило ошибкой HTTP ' + status + '. Попробуй ещё раз.';
+  }
+
+  async function runCloudStream(st) {
+    let payload;
+    try {
+      payload = buildCloudPayload(st);
+    } catch (e) {
+      onCloudValidationError(st, e.message || 'Некорректный запрос');
+      return;
+    }
+    if (payload.trimmed > 0 && !st.trimmedNotified) {
+      st.trimmedNotified = true;
+      toast('Демо-режим: самые старые сообщения не отправлены (лимит 16 000 символов). Для полного контекста подключи локальный сервер 200K.', true);
+    }
+    state.cloudChars = payload.chars;
+    renderContextMeter();
+
+    let res;
+    try {
+      res = await fetch(CLOUD_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+        body: JSON.stringify(payload.body),
+        signal: st.controller.signal,
+      });
+    } catch (e) {
+      if (isAbort(e, st)) { onAbort(st); return; }
+      onCloudError(st, friendlyCloudError(e));
+      return;
+    }
+    if (!res.ok) { onCloudError(st, cloudHttpMessage(res.status)); return; }
+
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (!ct.includes('text/event-stream')) {
+      let content = '';
+      try {
+        const raw = await res.text();
+        try {
+          const obj = JSON.parse(raw);
+          const ch = (obj.choices || [])[0];
+          content = (ch && ch.message && ch.message.content) || obj.text || '';
+        } catch (e) { content = raw; }
+      } catch (e) {
+        if (isAbort(e, st)) { onAbort(st); return; }
+        onCloudError(st, friendlyCloudError(e));
+        return;
+      }
+      if (state.stream !== st) return;
+      if (st.aborted) { onAbort(st); return; }
+      if (content) onDelta(st, String(content));
+      if (!st.text) { onCloudError(st, 'Онлайн-демо вернуло пустой ответ. Попробуй ещё раз или подключи локальный сервер 200K.'); return; }
+      onCloudDone(st);
+      return;
+    }
+
+    let buf = '', errText = '';
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let nl;
+        while ((nl = buf.indexOf('\n')) !== -1) {
+          const line = buf.slice(0, nl).replace(/\r$/, '');
+          buf = buf.slice(nl + 1);
+          const t = line.trim();
+          if (!t || !t.startsWith('data:')) continue;
+          const p = t.slice(5).trim();
+          if (!p || p === '[DONE]') continue;
+          let obj;
+          try { obj = JSON.parse(p); } catch (e) { continue; }
+          if (obj && obj.error) { errText = (obj.error && obj.error.message) || String(obj.error); continue; }
+          const ch = (obj.choices || [])[0];
+          if (!ch) continue;
+          const d = ch.delta || {};
+          if (typeof d.content === 'string' && d.content) onDelta(st, d.content);
+        }
+      }
+    } catch (e) {
+      if (isAbort(e, st)) { onAbort(st); return; }
+      onCloudError(st, friendlyCloudError(e));
+      return;
+    }
+    if (state.stream !== st) return;
+    if (st.aborted) { onAbort(st); return; }
+    if (errText) { onCloudError(st, 'Онлайн-демо: ' + errText); return; }
+    if (!st.text) { onCloudError(st, 'Онлайн-демо вернуло пустой ответ. Попробуй ещё раз или подключи локальный сервер 200K.'); return; }
+    onCloudDone(st);
+  }
+
+  function onCloudValidationError(st, msg) {
+    cancelRaf(st);
+    restoreSnapshot(st.ctx && st.ctx.snapshot);
+    finishStreamUI();
+    renderAll(false);
+    if (!(st.ctx && st.ctx.isRegenerate) && st.body && st.body.message && !els.input.value.trim()) {
+      els.input.value = st.body.message;
+      autoGrow();
+      updateSendState();
+    }
+    toast(msg, true);
+    focusInput();
+  }
+
+  function onCloudDone(st) {
+    cancelRaf(st);
+    clearPending();
+    state.messages.push({ role: 'assistant', text: st.text, time: nowSec() });
+    cloudCommit();
+    state.contextTokens = Math.round((state.cloudChars || 0) / 4);
+    finishStreamUI();
+    renderAll(true);
+    focusInput();
+  }
+
+  function onCloudError(st, msg) {
+    cancelRaf(st);
+    clearPending();
+    const text = st.text ? (st.text + '\n\n**Ошибка:** ' + msg) : ('Ошибка: ' + msg);
+    state.messages.push({ role: 'assistant', text, error: true, time: nowSec() });
+    cloudCommit();
+    finishStreamUI();
+    renderAll(true);
+    toast('Ошибка: ' + msg, true);
+    focusInput();
+  }
+
+  function onAbort(st) {
+    cancelRaf(st);
+    if (state.stream !== st) return; // уже обработано
+    clearPending();
+    const t = nowSec();
+    const text = st.text || '';
+    if (st.driver === 'cloud') {
+      if (text) state.messages.push({ role: 'assistant', text, time: t, stopped: true });
+      cloudCommit();
+      finishStreamUI();
+      renderAll(true);
+      toast(text ? 'Генерация остановлена — видимая часть сохранена' : 'Генерация остановлена');
+      focusInput();
+      return;
+    }
+    const cid = st.chatId || (st.meta && st.meta.chat_id) || state.activeId;
+    if (text) {
+      state.messages.push({ role: 'assistant', text, time: t, stopped: true, model: (st.meta && st.meta.model) || '', note: 'Генерация остановлена — видимая часть сохранена в чате.' });
+    }
+    const c = state.chats.find((x) => x.id === cid);
+    if (c) { c.updated_ts = Date.now() / 1000; c.count = state.messages.length; }
+    finishStreamUI();
+    renderAll(true);
+    toast(text ? 'Генерация остановлена — видимая часть сохранена' : 'Генерация остановлена');
+    focusInput();
+    if (cid) syncAfterStop(cid, 700, 0);
+  }
+
+  /* ------------------------------ settings modal ----------------------- */
   function openModal(el) {
     el.hidden = false;
-    const first = el.querySelector('input, button.btn-primary, button');
-    if (first) {
-      setTimeout(() => { try { first.focus({ preventScroll: true }); } catch (e) {} }, 40);
-    }
+    setTimeout(() => {
+      const first = el.querySelector('input:not([disabled]), textarea:not([disabled]), button');
+      if (first) { try { first.focus({ preventScroll: true }); } catch (e) {} }
+    }, 40);
   }
   function closeModal(el) { el.hidden = true; }
-  function closeAllModals() {
-    closeModal(els.settingsModal);
-    closeModal(els.memoryModal);
+
+  function fillSettingsForm() {
+    const s = state.settings || {};
+    const cloud = state.driver === 'cloud';
+    const maxOut = cloud ? 2048 : Number((state.status && state.status.max_output) || 8192);
+    els.setTemp.value = s.temperature != null ? Math.round(Number(s.temperature) * 100) / 100 : 0.7;
+    els.setTopP.value = s.top_p != null ? Math.round(Number(s.top_p) * 100) / 100 : 0.9;
+    els.setTokens.value = s.max_tokens != null ? Math.round(Number(s.max_tokens)) : 1024;
+    els.setTokens.min = 32; els.setTokens.max = maxOut;
+    els.setSystem.value = s.system_prompt || '';
+    els.setSystem.placeholder = 'Например: Отвечай кратко и по делу, используй списки.';
+    els.setTemp.disabled = cloud; els.setTopP.disabled = cloud;
+    els.setTemp.title = cloud ? 'В онлайн-демо недоступно' : '';
+    els.setTopP.title = cloud ? 'В онлайн-демо недоступно' : '';
+    els.setTemp.closest('.field').style.opacity = cloud ? '0.6' : '';
+    els.setTopP.closest('.field').style.opacity = cloud ? '0.6' : '';
+    els.settingsSaveBtn.disabled = false;
+  }
+
+  function updateConnectionCard() {
+    if (!IS_SITE) { els.connectionCard.hidden = true; return; }
+    els.connectionCard.hidden = false;
+    const connected = state.driver === 'server' && !!state.serverBase;
+    els.connectionStatus.textContent = connected
+      ? ('Подключено: ' + state.serverBase)
+      : (state.lastConnectError ? 'Онлайн-демо · сервер не найден' : 'Онлайн-демо');
+    els.disconnectServerBtn.hidden = !connected;
+    els.connectServerBtn.disabled = !!state.connectBusy;
+    els.connectServerBtn.textContent = state.connectBusy ? 'Подключаюсь…' : (connected ? 'Переподключиться' : 'Подключиться');
+    if (document.activeElement !== els.serverUrl) {
+      let saved = '';
+      try { saved = localStorage.getItem(KV.serverUrl) || ''; } catch (e) {}
+      els.serverUrl.value = connected ? state.serverBase : (saved || 'http://127.0.0.1:8080');
+    }
   }
 
   function openSettings() {
-    const st = state.status;
-    if (!st) { toast('Сервер ещё не ответил', true); return; }
-    const s = st.settings || {};
-    els.setTokens.value = s.tokens != null ? s.tokens : 200;
-    els.setTemp.value = s.temperature != null ? s.temperature : 0.6;
-    els.setTopk.value = s.top_k != null ? s.top_k : 20;
-    els.setCtx.value = s.ctx != null ? s.ctx : 512;
-    els.setCtx.max = st.block || 512;
-    els.setSeed.value = s.seed != null ? s.seed : '';
-    els.infoModel.textContent = st.model || '—';
-    els.infoParams.textContent = (Number(st.params) || 0).toLocaleString('ru-RU');
-    els.infoDevice.textContent = String(st.device || 'cpu').toLowerCase().includes('cuda') ? 'GPU (CUDA)' : 'CPU';
-    els.infoBlock.textContent = (st.block || '—') + ' ток. · словарь ' + (st.vocab || '—');
+    fillSettingsForm();
+    if (IS_SITE) {
+      updateConnectionCard();
+      let saved = '';
+      try { saved = localStorage.getItem(KV.serverUrl) || ''; } catch (e) {}
+      els.serverUrl.value = state.driver === 'server' && state.serverBase ? state.serverBase : (saved || 'http://127.0.0.1:8080');
+    }
+    renderContextMeter();
     openModal(els.settingsModal);
   }
 
   async function saveSettings(ev) {
     ev.preventDefault();
-    const body = {
-      tokens: Number(els.setTokens.value),
-      temperature: Number(String(els.setTemp.value).replace(',', '.')),
-      top_k: Number(els.setTopk.value),
-      ctx: Number(els.setCtx.value),
-      seed: els.setSeed.value.trim() === '' ? null : Number(els.setSeed.value),
-    };
-    if (Object.values(body).some((v) => v !== null && !Number.isFinite(v))) {
-      toast('Проверь числа в полях', true);
-      return;
+    const cloud = state.driver === 'cloud';
+    const num = (v) => Number(String(v == null ? '' : v).trim().replace(',', '.'));
+    const temp = num(els.setTemp.value), topP = num(els.setTopP.value), tokens = num(els.setTokens.value);
+    const system = String(els.setSystem.value || '').trim().slice(0, 4000);
+    const maxOut = cloud ? 2048 : Number((state.status && state.status.max_output) || 8192);
+    if (!Number.isFinite(tokens) || tokens < 32 || tokens > maxOut) {
+      toast('Макс. токенов ответа: число от 32 до ' + maxOut, true); return;
     }
+    if (!cloud) {
+      if (!Number.isFinite(temp) || temp < 0 || temp > 2) { toast('Температура должна быть от 0 до 2', true); return; }
+      if (!Number.isFinite(topP) || topP < 0.1 || topP > 1) { toast('Top-p должен быть от 0.1 до 1', true); return; }
+    }
+    els.settingsSaveBtn.disabled = true;
     try {
-      const data = await api('/api/settings', { method: 'POST', body });
-      updateStatus(data.status);
-      closeModal(els.settingsModal);
-      toast('Параметры сохранены');
-    } catch (e) {
-      toast('Не удалось сохранить: ' + e.message, true);
-    }
-  }
-
-  function renderMemoryModal() {
-    const mem = (state.status && state.status.memory) || {};
-    const name = state.status && (state.status.user_name || mem.name);
-    els.memoryName.textContent = name || 'не задано';
-    const facts = Array.isArray(mem.facts) ? mem.facts : [];
-    els.memoryFacts.innerHTML = '';
-    if (!facts.length) {
-      const li = document.createElement('li');
-      li.className = 'memory-empty';
-      li.style.padding = '4px 0';
-      li.style.background = 'transparent';
-      li.style.border = '0';
-      li.textContent = 'Пока ничего не запомнил. Скажи: «Меня зовут …», «Я люблю …», «Запомни, что …».';
-      els.memoryFacts.appendChild(li);
-      return;
-    }
-    for (const f of facts) {
-      const li = document.createElement('li');
-      li.textContent = typeof f === 'string' ? f : (f && f.text ? f.text : String(f));
-      els.memoryFacts.appendChild(li);
-    }
-  }
-
-  function openMemory() {
-    if (!state.status) { refreshStatus().then(() => { renderMemoryModal(); openModal(els.memoryModal); }); return; }
-    renderMemoryModal();
-    openModal(els.memoryModal);
-  }
-
-  async function clearMemory() {
-    if (!window.confirm('Очистить всю долгую память Minio (имя и факты)? Это действие нельзя отменить.')) return;
-    try {
-      const data = await api('/api/memory/clear', { method: 'POST', body: {} });
-      updateStatus(data.status);
-      renderMemoryModal();
-      toast('Память очищена');
-    } catch (e) {
-      toast('Не удалось очистить память: ' + e.message, true);
-    }
-  }
-
-  /* ------------------------------ theme/sidebar ------------------------ */
-  function applyTheme(theme) {
-    const t = theme === 'light' ? 'light' : 'dark';
-    document.documentElement.dataset.theme = t;
-    localStorage.setItem('minio.theme', t);
-    els.themeLabel.textContent = t === 'dark' ? 'Светлая тема' : 'Тёмная тема';
-  }
-
-  function toggleTheme() {
-    applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
-  }
-
-  function isMobile() {
-    return window.matchMedia('(max-width: 900px)').matches;
-  }
-
-  function closeMobileSidebar() {
-    els.app.classList.remove('sidebar-mobile-open');
-  }
-
-  function toggleSidebar() {
-    if (isMobile()) {
-      els.app.classList.toggle('sidebar-mobile-open');
-    } else {
-      const collapsed = els.app.classList.toggle('sidebar-collapsed');
-      localStorage.setItem('minio.sidebarCollapsed', collapsed ? '1' : '0');
-    }
-  }
-
-  /* ------------------------------- events ------------------------------ */
-  function bindEvents() {
-    // sidebar
-    els.menuBtn.addEventListener('click', toggleSidebar);
-    els.sidebarClose.addEventListener('click', () => {
-      els.app.classList.add('sidebar-collapsed');
-      localStorage.setItem('minio.sidebarCollapsed', '1');
-    });
-    els.sidebarBackdrop.addEventListener('click', closeMobileSidebar);
-    window.addEventListener('resize', () => { if (!isMobile()) closeMobileSidebar(); });
-    els.brandHome.addEventListener('click', (ev) => { ev.preventDefault(); newChat(); });
-    els.newChatBtn.addEventListener('click', newChat);
-
-    // modals
-    els.settingsBtn.addEventListener('click', openSettings);
-    els.settingsBtnTop.addEventListener('click', openSettings);
-    els.memoryBtn.addEventListener('click', openMemory);
-    els.settingsForm.addEventListener('submit', saveSettings);
-    els.clearMemoryBtn.addEventListener('click', clearMemory);
-    document.querySelectorAll('[data-close]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const el = $(b.dataset.close);
-        if (el) closeModal(el);
-      });
-    });
-    [els.settingsModal, els.memoryModal].forEach((m) => {
-      m.addEventListener('mousedown', (ev) => { if (ev.target === m) closeModal(m); });
-    });
-    document.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Escape') {
-        if (!els.settingsModal.hidden) closeModal(els.settingsModal);
-        if (!els.memoryModal.hidden) closeModal(els.memoryModal);
-        closeMobileSidebar();
+      if (cloud) {
+        const next = {
+          temperature: Number.isFinite(Number(state.settings.temperature)) ? Number(state.settings.temperature) : 0.7,
+          top_p: Number.isFinite(Number(state.settings.top_p)) ? Number(state.settings.top_p) : 0.9,
+          max_tokens: Math.round(tokens), system_prompt: system,
+        };
+        state.settings = next;
+        saveCloudSettings(next);
+        state.status = cloudStatus();
+        closeModal(els.settingsModal);
+        toast('Настройки сохранены (онлайн-демо)');
+      } else {
+        const body = {
+          temperature: Math.round(temp * 1000) / 1000,
+          top_p: Math.round(topP * 1000) / 1000,
+          max_tokens: Math.round(tokens),
+          system_prompt: system,
+        };
+        await saveServerSettings(body);
+        closeModal(els.settingsModal);
+        toast('Настройки сохранены');
       }
-    });
-
-    // theme
-    els.themeBtn.addEventListener('click', toggleTheme);
-    els.themeBtnTop.addEventListener('click', toggleTheme);
-
-    // suggestions
-    els.suggestions.addEventListener('click', (ev) => {
-      const btn = ev.target.closest('.suggestion');
-      if (!btn || state.busy) return;
-      const prompt = btn.dataset.prompt || '';
-      if (prompt.endsWith(' ')) {
-        els.input.value = prompt;
-        autoGrow();
-        updateSendState();
-        focusInput();
-        return;
-      }
-      els.input.value = prompt;
-      autoGrow();
+      setContextFromMessages();
+      renderContextMeter();
+      renderStatus();
       updateSendState();
-      send();
-    });
-
-    // composer
-    els.input.addEventListener('input', () => { autoGrow(); updateSendState(); });
-    els.input.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
-        ev.preventDefault();
-        if (!els.sendBtn.disabled) send();
-      }
-    });
-    els.sendBtn.addEventListener('click', send);
-
-    // mode chips
-    els.modeChips.addEventListener('click', (ev) => {
-      const chip = ev.target.closest('.chip');
-      if (!chip) return;
-      setMode(chip.dataset.mode || '');
-      focusInput();
-    });
-
-    // attach photo
-    els.attachBtn.addEventListener('click', () => els.fileInput.click());
-    els.fileInput.addEventListener('change', () => {
-      const f = els.fileInput.files && els.fileInput.files[0];
-      if (f) attachFile(f);
-    });
-    els.attachRemove.addEventListener('click', () => { clearAttachment(); focusInput(); });
-
-    // drag&drop фото на композер
-    ['dragover', 'dragenter'].forEach((evName) => {
-      els.composer.addEventListener(evName, (ev) => {
-        if (ev.dataTransfer && Array.from(ev.dataTransfer.types || []).includes('Files')) {
-          ev.preventDefault();
-          els.composer.style.borderColor = 'var(--accent)';
-        }
-      });
-    });
-    ['dragleave', 'dragend'].forEach((evName) => {
-      els.composer.addEventListener(evName, () => { els.composer.style.borderColor = ''; });
-    });
-    els.composer.addEventListener('drop', (ev) => {
-      els.composer.style.borderColor = '';
-      const files = ev.dataTransfer && ev.dataTransfer.files;
-      if (files && files.length) {
-        ev.preventDefault();
-        attachFile(files[0]);
-      }
-    });
-
-    // вставка фото из буфера
-    els.input.addEventListener('paste', (ev) => {
-      const items = (ev.clipboardData && ev.clipboardData.items) || [];
-      for (const it of items) {
-        if (it.type && it.type.startsWith('image/')) {
-          const f = it.getAsFile();
-          if (f) {
-            ev.preventDefault();
-            attachFile(f);
-            break;
-          }
-        }
-      }
-    });
-
-    if (els.updateCheckBtn) {
-      els.updateCheckBtn.addEventListener('click', () => checkForUpdates(true));
+    } catch (e) {
+      toast('Не удалось сохранить настройки: ' + e.message, true);
+    } finally {
+      els.settingsSaveBtn.disabled = false;
     }
-    if (els.updateCloseBtn) {
-      els.updateCloseBtn.addEventListener('click', () => { els.updateBar.hidden = true; });
+  }
+
+  async function retryBackend() {
+    if (state.retryBusy) return;
+    state.retryBusy = true;
+    renderStatus();
+    try {
+      const st = await serverApi('/api/backend/retry', { method: 'POST', body: {} });
+      applyServerStatus(st);
+      if (st && st.ready) { toast('Модель запущена'); focusInput(); }
+      else if (!state.pollTimer) startPolling();
+    } catch (e) {
+      toast('Не удалось перезапустить модель: ' + e.message, true);
+    } finally {
+      state.retryBusy = false;
+      renderStatus();
     }
-    if (els.updateReloadBtn) {
-      els.updateReloadBtn.addEventListener('click', () => { window.location.reload(); });
+  }
+
+  /* ------------------------------ connection --------------------------- */
+  async function tryConnect(base, sid, timeoutMs) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, timeoutMs || 8000);
+    try {
+      const headers = { Accept: 'application/json' };
+      if (sid) headers['X-Minio-Session'] = sid;
+      const res = await fetch(base + '/api/status', { method: 'GET', headers, signal: ctrl.signal, cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      if (!data || typeof data !== 'object' || !('ready' in data)) throw new Error('Это не сервер Minio AI');
+      const hs = res.headers.get('X-Minio-Session');
+      return { data, sid: (hs && /^[a-f0-9]{32}$/.test(hs)) ? hs : sid };
+    } finally { clearTimeout(timer); }
+  }
+
+  async function loadServerSession(firstStatus) {
+    stopPolling();
+    state.ready = false;
+    const st = firstStatus || await serverApi('/api/status');
+    applyServerStatus(st);
+    const chatsData = await serverApi('/api/chats');
+    state.chats = Array.isArray(chatsData && chatsData.chats) ? chatsData.chats : [];
+    const active = chatsData && chatsData.active && state.chats.some((c) => c.id === chatsData.active) ? chatsData.active : null;
+    state.activeId = active;
+    state.messages = [];
+    if (active) {
+      try {
+        const sel = await serverApi('/api/chats/' + encodeURIComponent(active) + '/select', { method: 'POST', body: {} });
+        applyServerState(sel);
+        if (sel && sel.status) applyServerStatus(sel.status);
+      } catch (e) { state.activeId = null; state.messages = []; }
     }
+    expandedUsers.clear();
+    renderAll(false);
+    if (state.messages.length) els.chatScroll.scrollTop = els.chatScroll.scrollHeight;
+    if (state.ready) focusInput();
+  }
+
+  async function connectServer(rawUrl, silent) {
+    const base = normalizeServerBase(rawUrl);
+    if (!base) {
+      if (!silent) toast('Некорректный адрес сервера. Пример: http://127.0.0.1:8080', true);
+      return false;
+    }
+    let savedSid = '';
+    try { savedSid = localStorage.getItem(KV.serverSid) || ''; } catch (e) {}
+    if (!/^[a-f0-9]{32}$/.test(savedSid)) savedSid = '';
+    state.connectBusy = true;
+    if (!silent) updateConnectionCard();
+    try {
+      const { data, sid } = await tryConnect(base, savedSid, 8000);
+      state.serverBase = base;
+      state.serverSid = sid || '';
+      state.driver = 'server';
+      state.lastConnectError = '';
+      try {
+        localStorage.setItem(KV.serverUrl, base);
+        if (sid) localStorage.setItem(KV.serverSid, sid);
+      } catch (e) {}
+      await loadServerSession(data);
+      if (!silent) {
+        closeModal(els.settingsModal);
+        toast('Подключено к локальному серверу Minio — нативное внимание 200K');
+        focusInput();
+      }
+      return true;
+    } catch (e) {
+      state.lastConnectError = (e && e.name === 'AbortError') ? 'сервер не отвечает' : ((e && e.message) || 'нет связи');
+      if (!silent) {
+        toast('Не удалось подключиться к ' + base + '. Проверь, что MinioWeb.exe запущен на компьютере, и адрес верный.', true);
+      }
+      return false;
+    } finally {
+      state.connectBusy = false;
+      if (!silent && IS_SITE) updateConnectionCard();
+    }
+  }
+
+  function initCloud() {
+    if (els.imageModal) closeModal(els.imageModal);
+    stopImagePoll();
+    state.imageLast = null; state.imageJob = null; state.imageStatus = null; state.imageStarting = false;
+    state.driver = 'cloud';
+    state.serverBase = ''; state.serverSid = '';
+    stopPolling();
+    state.cloudStore = loadCloudStore();
+    state.settings = loadCloudSettings();
+    state.chats = cloudChatsList(state.cloudStore);
+    const active = state.cloudStore.active && state.cloudStore.chats[state.cloudStore.active] ? state.cloudStore.active : null;
+    state.activeId = active;
+    state.messages = active ? state.cloudStore.chats[active].messages.map((m) => Object.assign({}, m)) : [];
+    expandedUsers.clear();
+    state.status = cloudStatus();
+    state.ready = true;
+    if (IS_SITE) updateConnectionCard();
+    renderAll(false);
+    if (state.messages.length) els.chatScroll.scrollTop = els.chatScroll.scrollHeight;
+    focusInput();
+  }
+
+  function disconnectServer() {
+    if (state.busy) { toast('Сначала дождись окончания ответа или останови генерацию', true); return; }
+    try { localStorage.removeItem(KV.serverUrl); localStorage.removeItem(KV.serverSid); } catch (e) {}
+    state.lastConnectError = '';
+    closeModal(els.settingsModal);
+    initCloud();
+    toast('Отключено от локального сервера — снова онлайн-демо');
+  }
+
+  async function initServer() {
+    state.driver = 'server';
+    try {
+      await loadServerSession();
+    } catch (e) {
+      state.ready = false;
+      state.status = {
+        state: 'error', ready: false, progress: '', error: (e && e.message) || 'Нет связи с сервером',
+        version: '2.2.0', codename: 'Жёлтое солнце', settings: state.settings,
+      };
+      renderAll(false);
+      toast('Не удалось связаться с сервером Minio AI: ' + ((e && e.message) || 'ошибка'), true);
+    }
+  }
+
+  /* ------------------------------ image generator ---------------------- */
+  const IMAGE_SUB_DEFAULT = 'Anima Turbo v1.2b · только безопасные (SFW) изображения · 768×768 ≈ 1–1,5 мин, 1024×1024 ≈ 2–2,5 мин';
+  const IMAGE_STAGES = {
+    loading: 'Запускаю Anima Turbo…', sampling: 'Рисую…', vae: 'Декодирую изображение…',
+    cancelling: 'Останавливаю…', done: 'Готово', cancelled: 'Отменено', error: 'Ошибка генерации',
+  };
+
+  function stopImagePoll() { if (state.imagePoll) { clearTimeout(state.imagePoll); state.imagePoll = null; } }
+  function imageShowError(msg) {
+    if (!els.imageError) return;
+    els.imageError.textContent = msg || '';
+    els.imageError.hidden = !msg;
+  }
+  function applyImageStatus(st) {
+    if (!st || !els.imageModal) return;
+    state.imageStatus = st;
+    if (Array.isArray(st.sizes)) {
+      for (const s of st.sizes) {
+        const opt = els.imageSize.querySelector('option[value="' + s.size + '"]');
+        if (opt && s.label) opt.textContent = s.label;
+      }
+    }
+    const busy = !!st.busy;
+    els.imageGenBtn.disabled = busy || state.imageStarting;
+    els.imageGenBtn.textContent = busy ? 'Идёт генерация…' : 'Создать картинку';
+    if (busy) {
+      els.imageProgress.hidden = false;
+      els.imageStage.textContent = (st.stage === 'sampling' && st.progress) ? st.progress : (IMAGE_STAGES[st.stage] || 'Рисую…');
+      const pct = Math.max(0, Math.min(100, Number(st.percent) || 0));
+      els.imagePercent.textContent = pct + '%';
+      els.imageBarWrap.classList.remove('indeterminate');
+      els.imageBar.style.width = pct + '%';
+      const cancelling = st.stage === 'cancelling';
+      els.imageCancelBtn.disabled = cancelling;
+      els.imageCancelBtn.hidden = cancelling;
+      els.imageNote.textContent = 'Идёт генерация. Чат продолжает работать, но отвечает медленнее: Qwen3.5 и Anima Turbo делят видеокарту 4 ГБ.';
+    } else {
+      els.imageProgress.hidden = true;
+    }
+  }
+
+  function imageShowResult(res, note) {
+    if (!res || !res.image || !els.imageResult) return;
+    state.imageLast = res;
+    const m = res.meta || {};
+    els.imageOut.src = res.image;
+    els.imageMeta.textContent = (m.width || '—') + '×' + (m.height || '—') +
+      ' · шагов: ' + (m.steps != null ? m.steps : '—') +
+      ' · seed: ' + (m.seed != null ? m.seed : '—') +
+      (m.elapsed ? ' · ' + m.elapsed + ' с' : '') +
+      ' · ' + (m.model || 'Anima Turbo') + (note ? ' · ' + note : '');
+    els.imageDownload.href = res.image;
+    els.imageDownload.download = 'minio-anima-' + (m.seed != null ? m.seed : 'image') + '.png';
+    els.imageResult.hidden = false;
+    try { els.imageResult.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {}
+  }
+
+  function scheduleImagePoll() {
+    stopImagePoll();
+    state.imagePoll = setTimeout(async () => {
+      state.imagePoll = null;
+      let st = null;
+      try { st = await refreshImageStatus(false); } catch (e) { st = null; }
+      if (st && st.busy) { scheduleImagePoll(); return; }
+      // Если статус временно не получен, а генерация на сервере могла идти — ещё одна попытка.
+      if (!st && state.imageJob) scheduleImagePoll();
+    }, 900);
+  }
+
+  async function refreshImageStatus(showErrors) {
+    if (state.driver !== 'server') return null;
+    let st;
+    try { st = await serverApi('/api/image/status'); }
+    catch (e) {
+      if (showErrors) imageShowError('Не удалось получить статус генератора: ' + e.message);
+      return null;
+    }
+    if (state.driver !== 'server') return null;
+    applyImageStatus(st);
+    if (st.busy) {
+      if (!state.imageJob && st.job_id) state.imageJob = st.job_id;
+      imageShowError('');
+      if (els.imageSub) els.imageSub.textContent = IMAGE_SUB_DEFAULT;
+      return st;
+    }
+    const res = st.result;
+    const wantId = state.imageJob;
+    const active = state.imageStatus || st;
+    if (res && res.image && (!wantId || res.job_id === wantId)) {
+      if (!state.imageLast || state.imageLast.job_id !== res.job_id) imageShowResult(res);
+      if (wantId === res.job_id) state.imageJob = null;
+      imageShowError('');
+      if (els.imageSub) els.imageSub.textContent = IMAGE_SUB_DEFAULT;
+    } else if (wantId && st.job_id === null) {
+      state.imageJob = null;
+      if (st.stage === 'cancelled') {
+        imageShowError('');
+        toast('Генерация отменена');
+        if (els.imageResult) els.imageResult.hidden = !state.imageLast;
+      } else if (st.error) {
+        imageShowError(st.error);
+        if (els.imageResult) els.imageResult.hidden = !state.imageLast;
+      }
+      if (els.imageSub) els.imageSub.textContent = IMAGE_SUB_DEFAULT;
+    } else if (state.imageLast) {
+      imageShowResult(state.imageLast);
+    }
+    if (els.imageProgress) els.imageProgress.hidden = true;
+    updateImageEntry();
+    return st;
+  }
+
+  function openImageModal() {
+    const info = state.status && state.status.image;
+    if (state.driver !== 'server' || !(info && info.available)) {
+      toast('Генератор картинок доступен в локальной версии Minio AI — запусти MinioWeb.exe на этом компьютере', true);
+      return;
+    }
+    imageShowError('');
+    els.imageSub.textContent = IMAGE_SUB_DEFAULT;
+    if (state.imageLast && !(state.imageStatus && state.imageStatus.busy)) imageShowResult(state.imageLast, 'сохранено в этой вкладке');
+    else if (els.imageResult) els.imageResult.hidden = true;
+    openModal(els.imageModal);
+    setTimeout(() => { try { els.imagePrompt.focus({ preventScroll: true }); } catch (e) {} }, 80);
+    refreshImageStatus(false).then((st) => { if (st && st.busy) scheduleImagePoll(); });
+  }
+
+  async function startImageGenerate() {
+    if (state.imageStarting) return;
+    const prompt = String(els.imagePrompt.value || '').trim();
+    if (prompt.length < 3) {
+      imageShowError('Опиши, что нарисовать (минимум 3 символа).');
+      toast('Опиши, что нарисовать', true);
+      try { els.imagePrompt.focus(); } catch (e) {}
+      return;
+    }
+    if (state.imageStatus && state.imageStatus.busy) { toast('Уже идёт генерация — дождись окончания', true); return; }
+    const size = Number(els.imageSize.value) || 1024;
+    let steps = Number(els.imageSteps.value);
+    if (!Number.isFinite(steps)) steps = 8;
+    steps = Math.round(Math.min(14, Math.max(6, steps)));
+    els.imageSteps.value = steps;
+    let seed = Number(els.imageSeed.value);
+    if (!Number.isFinite(seed) || seed < 0) seed = -1; else seed = Math.floor(seed);
+
+    state.imageStarting = true;
+    imageShowError('');
+    els.imageGenBtn.disabled = true;
+    els.imageGenBtn.textContent = 'Запускаю…';
+    if (els.imageResult) els.imageResult.hidden = true;
+    try {
+      const data = await serverApi('/api/image/generate', { method: 'POST', body: { prompt, size, steps, seed } });
+      state.imageJob = data.job_id || null;
+      state.imageLast = null;
+      state.imageStarting = false;
+      applyImageStatus(data.status || { busy: true, stage: 'loading', percent: 2, sizes: [] });
+      if (els.imageProgress) els.imageProgress.hidden = false;
+      scheduleImagePoll();
+    } catch (e) {
+      state.imageStarting = false;
+      els.imageGenBtn.disabled = false;
+      els.imageGenBtn.textContent = 'Создать картинку';
+      imageShowError(e.message || 'Не удалось запустить генерацию');
+      if (els.imageResult) els.imageResult.hidden = !state.imageLast;
+      toast('Ошибка: ' + (e.message || 'не удалось запустить генерацию'), true);
+    }
+  }
+
+  async function cancelImageGenerate() {
+    if (!state.imageStatus || !state.imageStatus.busy) return;
+    els.imageCancelBtn.disabled = true;
+    try {
+      const data = await serverApi('/api/image/cancel', { method: 'POST', body: {} });
+      if (data && data.status) applyImageStatus(data.status);
+    } catch (e) {
+      els.imageCancelBtn.disabled = false;
+      toast('Не удалось остановить генерацию: ' + e.message, true);
+    }
+  }
+
+  function imageAgain() {
+    const m = state.imageLast && state.imageLast.meta;
+    if (!m) return;
+    els.imagePrompt.value = m.prompt || '';
+    els.imageSize.value = String(m.width || 1024);
+    els.imageSteps.value = m.steps || 8;
+    els.imageSeed.value = '-1';
+    startImageGenerate();
   }
 
   /* ------------------------------ updates ------------------------------ */
   let updateBusy = false;
-  async function checkForUpdates(manual) {
+  let swReg = null, swWaiting = null, swRefreshing = false, updateKind = 'server';
+
+  function showUpdateBar(text, kind) {
+    updateKind = kind || 'server';
+    els.updateText.textContent = text;
+    els.updateReloadBtn.textContent = updateKind === 'sw' ? 'Обновить' : 'Обновить страницу';
+    els.updateBar.hidden = false;
+  }
+
+  async function checkUpdates(manual) {
+    if (state.driver !== 'server') {
+      if (manual) toast('Онлайн-демо обновляется автоматически. Для локальной версии 200K запусти MinioUpdate.bat.');
+      return;
+    }
     if (updateBusy) return;
     updateBusy = true;
-    if (els.updateCheckBtn) {
-      els.updateCheckBtn.disabled = true;
-      els.updateCheckBtn.textContent = 'Проверяю…';
-    }
+    if (els.checkUpdateBtn) { els.checkUpdateBtn.disabled = true; els.checkUpdateBtn.textContent = 'Проверяю…'; }
     try {
-      const info = await api('/api/update/check');
-      if (info.update_available) {
+      const info = await serverApi('/api/update/check');
+      if (info && info.update_available) {
         const sha = info.latest_commit ? ' (' + info.latest_commit + ')' : '';
         const msg = info.latest_message ? ': ' + info.latest_message : '';
-        els.updateText.textContent = 'Доступно обновление Minio AI' + sha + msg +
-          '. Запусти MinioUpdate.bat — обновятся только файлы программы, а чаты, память, настройки и модель сохранятся.';
-        els.updateBar.hidden = false;
+        showUpdateBar('Доступно обновление Minio AI' + sha + msg + '. Запусти MinioUpdate.bat — он обновит файлы и сохранит чаты, память, настройки и модели. Затем обнови страницу.', 'server');
+      } else if (info && info.error) {
+        if (manual) toast('Не удалось проверить обновления: ' + info.error, true);
       } else if (manual) {
-        if (info.error) toast('Не удалось проверить обновление: ' + info.error, true);
-        else toast('У тебя последняя версия Minio AI' + (info.version ? ' (v' + info.version + ')' : ''));
+        toast('У тебя уже последняя версия Minio AI' + (info && info.version ? ' (v' + info.version + ')' : ''));
       }
     } catch (e) {
-      if (manual) toast('Не удалось проверить обновление: ' + e.message, true);
+      if (manual) toast('Не удалось проверить обновления: ' + e.message, true);
     } finally {
       updateBusy = false;
-      if (els.updateCheckBtn) {
-        els.updateCheckBtn.disabled = false;
-        els.updateCheckBtn.textContent = 'Проверить обновление';
-      }
+      if (els.checkUpdateBtn) { els.checkUpdateBtn.disabled = false; els.checkUpdateBtn.textContent = 'Проверить обновление'; }
     }
   }
 
-  /* -------------------------------- init ------------------------------- */
-  async function init() {
-    applyTheme(localStorage.getItem('minio.theme') || 'dark');
-    const collapsed = localStorage.getItem('minio.sidebarCollapsed') === '1';
-    if (collapsed && window.matchMedia('(min-width: 901px)').matches) {
+  function registerSW() {
+    if (!('serviceWorker' in navigator)) return;
+    if (!/^https?:$/.test(location.protocol)) return;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (swRefreshing) { swRefreshing = false; window.location.reload(); }
+    });
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').then((reg) => {
+        swReg = reg;
+        if (reg.waiting) { swWaiting = reg.waiting; showUpdateBar('Доступно обновление сайта Minio AI. Нажми «Обновить», чтобы загрузить новую версию.', 'sw'); }
+        reg.addEventListener('updatefound', () => {
+          const nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener('statechange', () => {
+            if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+              swWaiting = nw;
+              showUpdateBar('Доступно обновление сайта Minio AI. Нажми «Обновить», чтобы загрузить новую версию.', 'sw');
+            }
+          });
+        });
+      }).catch(() => { /* SW не критичен */ });
+    });
+  }
+
+  function onUpdateReload() {
+    if (updateKind === 'sw' && swWaiting) {
+      swRefreshing = true;
+      try { swWaiting.postMessage({ type: 'SKIP_WAITING' }); } catch (e) {}
+      setTimeout(() => { if (swRefreshing) window.location.reload(); }, 1600);
+      return;
+    }
+    window.location.reload();
+  }
+
+  /* ------------------------------ events ------------------------------- */
+  function bindEvents() {
+    els.menuBtn.addEventListener('click', toggleSidebar);
+    els.sidebarClose.addEventListener('click', () => {
+      if (isMobile()) { closeMobileSidebar(); return; }
       els.app.classList.add('sidebar-collapsed');
-    }
-    renderModeChips();
-    bindEvents();
-    updateSendState();
-    autoGrow();
+      try { localStorage.setItem(KV.sidebar, '1'); } catch (e) {}
+    });
+    els.sidebarBackdrop.addEventListener('click', closeMobileSidebar);
+    window.addEventListener('resize', () => { if (!isMobile()) closeMobileSidebar(); });
 
-    try {
-      const [st, chatsData] = await Promise.all([api('/api/status'), api('/api/chats')]);
-      updateStatus(st);
-      if (!st.public) setTimeout(() => checkForUpdates(false), 2500);
-      state.chats = chatsData.chats || [];
-      state.activeId = chatsData.active || null;
-      if (!state.activeId) {
-        const created = await api('/api/chats', { method: 'POST', body: {} });
-        state.chats = created.chats || [];
-        state.activeId = created.active || (created.chat && created.chat.id) || null;
-        state.messages = created.chat && created.chat.messages ? created.chat.messages : [];
-        renderChatList();
-        setActiveChatTitle();
-      } else if (state.chats.some((c) => c.id === state.activeId)) {
-        const selected = await api('/api/chats/' + encodeURIComponent(state.activeId) + '/select', { method: 'POST', body: {} });
-        applyServerState(selected);
-      } else {
-        renderChatList();
-        setActiveChatTitle();
+    els.brandHome.addEventListener('click', (ev) => { ev.preventDefault(); newChat(); });
+    els.clearBtn.addEventListener('click', newChat);
+
+    els.settingsBtn.addEventListener('click', openSettings);
+    els.settingsBtnTop.addEventListener('click', openSettings);
+    els.contextBtn.addEventListener('click', openSettings);
+    els.contextChip.addEventListener('click', openSettings);
+    els.serverBtn.addEventListener('click', () => {
+      openSettings();
+      if (IS_SITE) setTimeout(() => { try { els.serverUrl.focus(); els.serverUrl.select(); } catch (e) {} }, 80);
+    });
+    els.connectBtn.addEventListener('click', () => {
+      openSettings();
+      setTimeout(() => { try { els.serverUrl.focus(); els.serverUrl.select(); } catch (e) {} }, 80);
+    });
+    els.themeBtn.addEventListener('click', toggleTheme);
+
+    document.querySelectorAll('[data-close]').forEach((b) => {
+      b.addEventListener('click', () => { const el = $(b.dataset.close); if (el) closeModal(el); });
+    });
+    els.settingsModal.addEventListener('mousedown', (ev) => { if (ev.target === els.settingsModal) closeModal(els.settingsModal); });
+
+    els.settingsForm.addEventListener('submit', saveSettings);
+    els.checkUpdateBtn.addEventListener('click', () => checkUpdates(true));
+    els.connectServerBtn.addEventListener('click', () => { connectServer(els.serverUrl.value, false); });
+    els.disconnectServerBtn.addEventListener('click', disconnectServer);
+    els.serverUrl.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); connectServer(els.serverUrl.value, false); } });
+    els.retryBtn.addEventListener('click', retryBackend);
+
+    if (els.imageBtn) els.imageBtn.addEventListener('click', () => { closeMobileSidebar(); openImageModal(); });
+    if (els.imageGenBtn) els.imageGenBtn.addEventListener('click', startImageGenerate);
+    if (els.imageCancelBtn) els.imageCancelBtn.addEventListener('click', cancelImageGenerate);
+    if (els.imageAgainBtn) els.imageAgainBtn.addEventListener('click', imageAgain);
+    if (els.imageChips) els.imageChips.addEventListener('click', (ev) => {
+      const b = ev.target.closest('.image-chip');
+      if (!b) return;
+      els.imagePrompt.value = b.dataset.imgPrompt || '';
+      imageShowError('');
+      try { els.imagePrompt.focus(); } catch (e) {}
+    });
+    if (els.imagePrompt) els.imagePrompt.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); startImageGenerate(); }
+    });
+    if (els.imageModal) els.imageModal.addEventListener('mousedown', (ev) => { if (ev.target === els.imageModal) closeModal(els.imageModal); });
+
+    els.updateCloseBtn.addEventListener('click', () => { els.updateBar.hidden = true; });
+    els.updateReloadBtn.addEventListener('click', onUpdateReload);
+
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Escape') return;
+      if (els.imageModal && !els.imageModal.hidden) { closeModal(els.imageModal); return; }
+      if (!els.settingsModal.hidden) { closeModal(els.settingsModal); return; }
+      if (els.app.classList.contains('sidebar-open')) closeMobileSidebar();
+    });
+
+    els.suggestions.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('.suggestion');
+      if (!btn || state.busy || !isReady()) return;
+      const prompt = btn.dataset.prompt || '';
+      if (!prompt) return;
+      els.input.value = prompt;
+      autoGrow();
+      updateSendState();
+      sendMessage();
+    });
+
+    els.input.addEventListener('input', () => { autoGrow(); updateSendState(); });
+    els.input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing && ev.keyCode !== 229) {
+        if (state.busy) return; // пока идёт ответ, Enter = перенос строки для следующего сообщения
+        ev.preventDefault();
+        if (els.input.value.trim()) sendMessage();
       }
-      await hydrateImages();
-      renderMessages(true);
-      focusInput();
-    } catch (e) {
-      els.statusDot.classList.add('offline');
-      els.deviceBadge.textContent = 'offline';
-      toast('Не удалось подключиться к серверу Minio AI: ' + e.message, true);
+    });
+    els.composer.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      if (state.busy) stopStreaming();
+      else sendMessage();
+    });
+  }
+
+  /* ------------------------------ init --------------------------------- */
+  async function init() {
+    let savedTheme = 'dark';
+    try { savedTheme = localStorage.getItem(KV.theme) || 'dark'; } catch (e) {}
+    applyTheme(savedTheme);
+    try {
+      if (localStorage.getItem(KV.sidebar) === '1' && !isMobile()) els.app.classList.add('sidebar-collapsed');
+    } catch (e) {}
+
+    bindEvents();
+    autoGrow();
+    updateSendState();
+
+    if (IS_SITE) {
+      registerSW();
+      let saved = '';
+      try { saved = localStorage.getItem(KV.serverUrl) || ''; } catch (e) {}
+      let started = false;
+      if (saved) started = await connectServer(saved, true);
+      if (!started) initCloud();
+    } else {
+      await initServer();
+      if (state.status && !state.status.public && state.ready) setTimeout(() => checkUpdates(false), 3000);
     }
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
-  } else {
-    init();
-  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
 })();
