@@ -41,8 +41,8 @@
     settingsForm: $('settingsForm'), setTemp: $('setTemp'), setTopP: $('setTopP'), setTokens: $('setTokens'),
     setSystem: $('setSystem'), checkUpdateBtn: $('checkUpdateBtn'), settingsSaveBtn: $('settingsSaveBtn'),
     updateBar: $('updateBar'), updateText: $('updateText'), updateReloadBtn: $('updateReloadBtn'), updateCloseBtn: $('updateCloseBtn'),
-    imageBtn: $('imageBtn'), imageModal: $('imageModal'), imageSub: $('imageSub'), imagePrompt: $('imagePrompt'),
-    imageChips: $('imageChips'), imageSize: $('imageSize'), imageSteps: $('imageSteps'), imageSeed: $('imageSeed'),
+    imageBtn: $('imageBtn'), imageBtnTop: $('imageBtnTop'), imageModal: $('imageModal'), imageSub: $('imageSub'), imagePrompt: $('imagePrompt'),
+    imageChips: $('imageChips'), imageSize: $('imageSize'), imageSizeField: $('imageSizeField'), imageSteps: $('imageSteps'), imageStepsField: $('imageStepsField'), imageSeed: $('imageSeed'),
     imageProgress: $('imageProgress'), imageStage: $('imageStage'), imagePercent: $('imagePercent'),
     imageBar: $('imageBar'), imageBarWrap: $('imageBarWrap'), imageNote: $('imageNote'), imageCancelBtn: $('imageCancelBtn'),
     imageError: $('imageError'), imageResult: $('imageResult'), imageOut: $('imageOut'), imageMeta: $('imageMeta'),
@@ -50,13 +50,17 @@
     toast: $('toast'),
   };
 
-  const DEFAULT_SYSTEM_PROMPT = 'Ты — Minio AI, дружелюбный и честный помощник. Отвечай на языке пользователя, понятно и по делу. Если не уверен в факте — честно скажи об этом, не выдумывай. Оформляй ответ аккуратно: markdown, списки, короткие абзацы и блоки кода, где уместно.';
+  const DEFAULT_SYSTEM_PROMPT = 'Ты — Minio AI, дружелюбный и честный помощник. Отвечай на языке пользователя, понятно и по делу. Если не уверен в факте — честно скажи об этом, не выдумывай. Оформляй ответ аккуратно: markdown, списки, короткие абзацы и блоки кода, где уместно. Ты умеешь создавать картинки: если просят нарисовать, сгенерировать изображение или фото — не говори, что не умеешь; можно просто написать «нарисуй …» или нажать кнопку «Картинки».';
   const CLOUD_URL = 'https://text.pollinations.ai/openai';
   const CLOUD_MODEL = 'openai-fast';
   const CLOUD_MAX_CHARS = 16000;
+  const CLOUD_IMAGE_URL = 'https://image.pollinations.ai/prompt/';
+  const CLOUD_IMAGE_COOLDOWN = 45;
+  const CLOUD_IMAGE_MAX_PROMPT = 700;
   const KV = {
     theme: 'minio.theme', sidebar: 'minio.sidebarCollapsed', site: 'minio.site.v2',
     siteSettings: 'minio.site.settings', serverUrl: 'minio.server.url', serverSid: 'minio.server.session',
+    imageCooldown: 'minio.image.cooldownUntil',
   };
 
   const state = {
@@ -70,6 +74,8 @@
     contextTokens: 0, cloudChars: 0,
     expandedUsers: new Set(),
     imageJob: null, imageLast: null, imagePoll: null, imageStarting: false, imageStatus: null,
+    imageCloudAbort: null, imageCloudStarting: false, cloudImageCooldownUntil: 0,
+    localImageCache: {},
   };
   const expandedUsers = state.expandedUsers;
 
@@ -259,6 +265,23 @@
 
   /* ------------------------------ storage ------------------------------ */
   function cloudDefault() { return { active: null, chats: {} }; }
+  function cloudStoreMessage(m) {
+    const o = { role: m.role, text: String(m.text == null ? '' : m.text), time: Number(m.time) || 0 };
+    if (m.stopped) o.stopped = true;
+    if (typeof m.image === 'string' && /^data:image\//.test(m.image) && m.image.length <= 3000000) {
+      o.image = m.image;
+      const im = m.imageMeta && typeof m.imageMeta === 'object' ? m.imageMeta : {};
+      o.imageMeta = {
+        prompt: String(im.prompt || '').slice(0, 800),
+        width: Number(im.width) || 0, height: Number(im.height) || 0,
+        seed: (im.seed == null || !Number.isFinite(Number(im.seed))) ? null : Number(im.seed),
+        model: String(im.model || 'Minio Художник').slice(0, 80),
+        elapsed: Number(im.elapsed) || 0,
+        source: im.source === 'cloud' ? 'cloud' : 'local',
+      };
+    }
+    return o;
+  }
   function loadCloudStore() {
     try {
       const raw = JSON.parse(localStorage.getItem(KV.site) || 'null');
@@ -269,10 +292,7 @@
           chats[id] = {
             id, title: String(c.title || 'Новый чат'), created: c.created || '', updated: c.updated || '',
             updated_ts: Number(c.updated_ts) || 0,
-            messages: Array.isArray(c.messages) ? c.messages.filter((m) => m && (m.role === 'user' || m.role === 'assistant')).map((m) => ({
-              role: m.role, text: String(m.text == null ? '' : m.text), time: Number(m.time) || 0,
-              ...(m.stopped ? { stopped: true } : {}),
-            })) : [],
+            messages: Array.isArray(c.messages) ? c.messages.filter((m) => m && (m.role === 'user' || m.role === 'assistant')).map(cloudStoreMessage) : [],
           };
         }
         const active = raw.active && chats[raw.active] ? raw.active : null;
@@ -282,7 +302,7 @@
     return cloudDefault();
   }
   function saveCloudStore(data) {
-    try { localStorage.setItem(KV.site, JSON.stringify(data)); } catch (e) { /* квота */ }
+    try { localStorage.setItem(KV.site, JSON.stringify(data)); return true; } catch (e) { return false; }
   }
   function loadCloudSettings() {
     const def = { temperature: 0.7, top_p: 0.9, max_tokens: 1024, system_prompt: '' };
@@ -451,7 +471,7 @@
       }
       els.loadNote.textContent = isErr
         ? (st.error || 'Модель не смогла запуститься.')
-        : 'Первый запуск скачивает llama.cpp и модель Qwen3.5 (≈1,2 ГБ) в папку runtime/. Дальше всё запускается локально за несколько секунд.';
+        : 'Первый запуск готовит движок и модель Minio (≈1,2 ГБ) в папку runtime/. Дальше всё запускается локально за несколько секунд.';
       els.retryBtn.hidden = !isErr;
       els.retryBtn.disabled = !!state.retryBusy;
       els.retryBtn.textContent = state.retryBusy ? 'Перезапускаю…' : 'Попробовать снова';
@@ -460,18 +480,18 @@
     // welcome texts
     els.welcomeTitle.textContent = 'Чем помочь?';
     if (cloud) {
-      els.welcomeSub.textContent = 'Minio AI готов помочь: вопросы, тексты, код и идеи. Спроси о чём угодно.';
+      els.welcomeSub.textContent = 'Minio AI готов помочь: вопросы, тексты, код, идеи и картинки. Спроси о чём угодно или попроси «нарисуй …».';
       els.welcomeNote.innerHTML = '';
       els.welcomeNote.hidden = true;
     } else if (ready) {
-      els.welcomeSub.textContent = 'Нативное внимание 200K токенов: Qwen3.5 держит в контексте весь длинный диалог и документы. Спроси о чём угодно.';
+      els.welcomeSub.textContent = 'Нативное внимание 200K токенов: Minio держит в контексте весь длинный диалог и документы. Спроси о чём угодно.';
       els.welcomeNote.hidden = false;
-      els.welcomeNote.innerHTML = 'Локальный сервер · <b>Qwen3.5</b> через llama.cpp · окно <b>200K</b> токенов нативно, без RAG и векторного архива. Фото и файлы не сохраняются на диск.' +
+      els.welcomeNote.innerHTML = 'Локальный сервер · <b>Minio</b> · окно <b>200K</b> токенов нативно, без RAG и векторного архива. Фото и файлы не сохраняются на диск.' +
         (st.public ? ' Публичный режим: у тебя отдельная сессия чатов и настроек.' : '');
     } else {
       els.welcomeSub.textContent = st.state === 'error' ? 'Модель не запустилась. Посмотри ошибку ниже и попробуй перезапустить.' : 'Загружаю модель с нативным вниманием 200K…';
       els.welcomeNote.hidden = false;
-      els.welcomeNote.innerHTML = 'Первый запуск скачивает llama.cpp и модель Qwen3.5 в папку <b>runtime/</b> (≈1,2 ГБ). Модель работает локально: интернет для ответов не нужен.';
+      els.welcomeNote.innerHTML = 'Первый запуск скачивает движок и модель Minio в папку <b>runtime/</b> (≈1,2 ГБ). Модель работает локально: интернет для ответов не нужен.';
     }
 
     // topbar / sidebar connection buttons
@@ -497,7 +517,7 @@
       els.composerChip.textContent = 'Minio AI · онлайн';
       els.composerChip.classList.add('off');
     } else if (ready) {
-      els.composerChip.textContent = (st.model || 'Qwen3.5') + ' · ' + formatK(st.context || 204800) + ' нативно';
+      els.composerChip.textContent = (st.model || 'Minio') + ' · ' + formatK(st.context || 204800) + ' нативно';
       els.composerChip.classList.remove('off');
     } else {
       els.composerChip.textContent = 'Модель загружается…';
@@ -516,19 +536,29 @@
     els.infoDevice.textContent = cloud ? 'Облако' : (st.device || st.backend || '—');
     els.infoContext.textContent = cloud ? '—' : (formatK(st.context || 204800) + (st.native_context ? ' из ' + formatK(st.native_context) + ' нативно' : ' нативно'));
     els.infoVersion.textContent = 'v' + (st.version || '2.2.0') + ' · «' + (st.codename || 'Жёлтое солнце') + '»' + (cloud ? '' : (st.public ? ' · публичный' : ''));
-    if (els.settingsSub) els.settingsSub.textContent = cloud ? 'Онлайн-версия Minio AI: ответы без установки.' : 'Нативное внимание 200K, локальная модель Qwen3.5 через llama.cpp.';
+    if (els.settingsSub) els.settingsSub.textContent = cloud ? 'Онлайн-версия Minio AI: ответы без установки.' : 'Нативное внимание 200K, локальная модель Minio.';
 
     updateImageEntry();
     renderContextMeter();
   }
 
+  function imageCapable() {
+    if (state.driver === 'cloud') return true;
+    const info = state.status && state.status.image;
+    return state.driver === 'server' && !!(info && info.available);
+  }
+
   function updateImageEntry() {
-    if (!els.imageBtn) return;
-    const st = state.status || {};
-    const info = st.image;
-    const ok = state.driver === 'server' && !!(info && info.available);
-    els.imageBtn.hidden = !ok;
-    els.imageBtn.title = ok ? ('Генератор безопасных изображений ' + (info.model || 'Anima Turbo') + (info.busy ? ' · идёт генерация' : '')) : '';
+    const cloud = state.driver === 'cloud';
+    const info = state.status && state.status.image;
+    const ok = cloud || (state.driver === 'server' && !!(info && info.available));
+    for (const btn of [els.imageBtn, els.imageBtnTop]) {
+      if (!btn) continue;
+      btn.hidden = !ok;
+      btn.title = ok
+        ? (cloud ? 'Создать картинку по описанию' : ('Создать картинку по описанию · ' + (info.model || 'Minio Художник') + (info.busy ? ' · идёт генерация' : '')))
+        : '';
+    }
   }
 
   function computeCloudChars() {
@@ -585,7 +615,7 @@
       els.contextCardHead.textContent = 'Нативное окно контекста';
       els.contextCounter.textContent = fmtNum(used) + ' / ' + fmtNum(limit) + ' токенов';
       els.contextBar.style.width = pct + '%';
-      els.contextNote.textContent = 'Модель видит весь диалог целиком в пределах ' + fmtNum(limit) + ' токенов (нативное внимание Qwen3.5, до ' + fmtNum(st.native_context || 262144) + '). Без RAG и векторного поиска. Когда окно заполнится, самые старые сообщения будут обрезаны с предупреждением.';
+      els.contextNote.textContent = 'Модель видит весь диалог целиком в пределах ' + fmtNum(limit) + ' токенов (нативное внимание Minio, до ' + fmtNum(st.native_context || 262144) + '). Без RAG и векторного поиска. Когда окно заполнится, самые старые сообщения будут обрезаны с предупреждением.';
       const n = state.messages.length;
       els.contextStatsChat.textContent = n + ' ' + plural(n, 'сообщение', 'сообщения', 'сообщений');
       els.contextStatsFree.textContent = fmtNum(Math.max(0, limit - used));
@@ -610,14 +640,65 @@
     const t = cur && cur.title && cur.title !== 'Новый чат' ? cur.title + ' — Minio AI' : 'Minio AI — нативное внимание 200K';
     document.title = t;
   }
+  /* ---- локальные картинки в истории серверных чатов (только память вкладки) ---- */
+  function imageTurnKey(m) {
+    if (!m) return '';
+    if (m.role === 'assistant' && m.image) {
+      const im = m.imageMeta || {};
+      return 'a|' + (Number(m.time) || 0) + '|' + String(im.seed == null ? '' : im.seed) + '|' + String(im.prompt || '').slice(0, 80) + '|' + String(m.text || '').slice(0, 60);
+    }
+    return String(m.role || '') + '|' + (Number(m.time) || 0) + '|' + String(m.text || '').slice(0, 120);
+  }
+  function cacheLocalImageTurn(chatId, userMsg, asstMsg, replaceRemoved) {
+    if (state.driver !== 'server') return;
+    const cache = state.localImageCache || (state.localImageCache = {});
+    const key = chatId || '~pending';
+    let arr = cache[key] || (cache[key] = []);
+    if (Array.isArray(replaceRemoved) && replaceRemoved.length) {
+      const gone = new Set(replaceRemoved.filter((m) => m && m.role === 'assistant' && m.image).map(imageTurnKey));
+      if (gone.size) {
+        arr = arr.filter((m) => !gone.has(imageTurnKey(m)));
+        cache[key] = arr;
+      }
+    }
+    for (const m of [userMsg, asstMsg]) {
+      if (!m) continue;
+      const o = Object.assign({}, m);
+      delete o.pending;
+      arr.push(o);
+    }
+  }
+  function mergeLocalImages(chatId, serverMsgs) {
+    const base = Array.isArray(serverMsgs) ? serverMsgs.map((m) => Object.assign({}, m)) : [];
+    if (!chatId) return base;
+    const cache = state.localImageCache || (state.localImageCache = {});
+    if (cache['~pending'] && cache['~pending'].length) {
+      cache[chatId] = (cache[chatId] || []).concat(cache['~pending']);
+      delete cache['~pending'];
+    }
+    const extra = cache[chatId] || [];
+    if (!extra.length) return base;
+    const seen = new Set(base.map(imageTurnKey));
+    const items = base.map((m, idx) => ({ m, idx, t: Number(m.time) || 0 }));
+    extra.forEach((m, i) => {
+      const k = imageTurnKey(m);
+      if (seen.has(k)) return;
+      seen.add(k);
+      items.push({ m: Object.assign({}, m), idx: base.length + i, t: Number(m.time) || 0 });
+    });
+    items.sort((a, b) => (a.t - b.t) || (a.idx - b.idx));
+    return items.map((x) => x.m);
+  }
+
   function applyServerState(data) {
     if (!data) return;
     if (Array.isArray(data.chats)) state.chats = data.chats;
     if (data.active !== undefined) state.activeId = data.active;
     if (data.chat) {
       state.activeId = data.chat.id || state.activeId;
-      state.messages = Array.isArray(data.chat.messages) ? data.chat.messages.map((m) => Object.assign({}, m)) : [];
+      state.messages = mergeLocalImages(state.activeId, data.chat.messages);
     } else if (data.chat === null) {
+      state.localImageCache = {};
       state.messages = [];
     }
     expandedUsers.clear();
@@ -778,6 +859,7 @@
     if (!state.activeId && !state.messages.length) { focusInput(); return; }
     state.activeId = null;
     state.messages = [];
+    if (state.localImageCache) delete state.localImageCache['~pending'];
     expandedUsers.clear();
     if (state.driver === 'cloud') {
       state.cloudStore.active = null;
@@ -800,7 +882,8 @@
         const data = await serverApi('/api/chats/' + encodeURIComponent(id), { method: 'DELETE' });
         state.chats = Array.isArray(data.chats) ? data.chats : [];
         state.activeId = data.active || null;
-        state.messages = data.chat && Array.isArray(data.chat.messages) ? data.chat.messages.map((m) => Object.assign({}, m)) : [];
+        if (state.localImageCache) { delete state.localImageCache[id]; if (!data.active) delete state.localImageCache['~pending']; }
+        state.messages = data.chat ? mergeLocalImages(state.activeId, data.chat.messages) : [];
         expandedUsers.clear();
         if (data.status) applyServerStatus(data.status);
       } else {
@@ -898,6 +981,37 @@
     else if (m.error) bubble.textContent = m.text || 'Ошибка';
     body.appendChild(bubble);
 
+    if (m.image) {
+      const fig = document.createElement('div');
+      fig.className = 'msg-image';
+      const img = document.createElement('img');
+      img.src = m.image;
+      img.alt = (m.imageMeta && m.imageMeta.prompt) ? m.imageMeta.prompt : 'Картинка Minio';
+      img.loading = 'lazy';
+      fig.appendChild(img);
+      const bar = document.createElement('div');
+      bar.className = 'msg-image-bar';
+      const im = m.imageMeta || {};
+      const metaEl = document.createElement('div');
+      metaEl.className = 'image-meta';
+      const parts = [];
+      if (im.width && im.height) parts.push(im.width + '×' + im.height);
+      if (im.seed != null) parts.push('seed: ' + im.seed);
+      parts.push(im.model || 'Minio Художник');
+      if (im.source === 'cloud') parts.push('онлайн');
+      metaEl.textContent = parts.join(' · ');
+      const a = document.createElement('a');
+      a.className = 'image-dl';
+      const ext = /^data:image\/png/i.test(m.image) ? 'png' : 'jpg';
+      a.href = m.image;
+      a.download = 'minio-image-' + (im.seed != null ? im.seed : 'image') + '.' + ext;
+      a.textContent = 'Скачать';
+      bar.appendChild(metaEl);
+      bar.appendChild(a);
+      fig.appendChild(bar);
+      body.appendChild(fig);
+    }
+
     if (m.note) { const note = document.createElement('div'); note.className = 'msg-note'; note.textContent = m.note; body.appendChild(note); }
 
     const acts = document.createElement('div');
@@ -912,8 +1026,8 @@
     if (isLast && !state.busy && !m.error) {
       const regen = document.createElement('button');
       regen.type = 'button'; regen.className = 'msg-act act-regen';
-      regen.title = 'Сгенерировать ответ заново';
-      regen.innerHTML = SVG.regen + '<span>Перегенерировать</span>';
+      regen.title = m.image ? 'Сгенерировать ещё вариант' : 'Сгенерировать ответ заново';
+      regen.innerHTML = SVG.regen + '<span>' + (m.image ? 'Ещё вариант' : 'Перегенерировать') + '</span>';
       regen.addEventListener('click', regenerate);
       acts.appendChild(regen);
     }
@@ -940,6 +1054,7 @@
     bubble.appendChild(dots);
     if (label) {
       const tx = document.createElement('span');
+      tx.className = 'typing-text';
       tx.textContent = label; tx.style.marginLeft = '8px'; tx.style.fontSize = '13px'; tx.style.color = 'var(--muted)';
       bubble.appendChild(tx);
     }
@@ -1004,6 +1119,21 @@
     if (!raw) return;
     if (raw.length > Number(els.input.maxLength || 600000)) { toast('Слишком длинное сообщение', true); return; }
 
+    const imgPrompt = detectImageIntent(raw);
+    if (imgPrompt !== null && imageCapable()) {
+      if (!imgPrompt) {
+        toast('Опиши, что нарисовать', true);
+        openImageModal();
+        try { els.imagePrompt.focus(); } catch (e) {}
+        return;
+      }
+      els.input.value = '';
+      autoGrow();
+      closeMobileSidebar();
+      await sendImageMessage(raw, imgPrompt);
+      return;
+    }
+
     const snapshot = snapshotState();
     els.input.value = '';
     autoGrow();
@@ -1024,6 +1154,17 @@
     if (state.busy || !isReady()) return;
     const lastUserIdx = (() => { for (let i = state.messages.length - 1; i >= 0; i--) if (state.messages[i].role === 'user') return i; return -1; })();
     if (lastUserIdx < 0) { toast('Нет вопроса для повторного ответа', true); return; }
+    const lastUserText = String(state.messages[lastUserIdx].text || '');
+    const imgPrompt = detectImageIntent(lastUserText);
+    if (imgPrompt !== null && imgPrompt && imageCapable()) {
+      const removed = state.messages.splice(lastUserIdx + 1);
+      state.messages[lastUserIdx].pending = true;
+      state.busy = true;
+      renderMessages(true);
+      updateSendState();
+      await runImageGeneration(imgPrompt, lastUserText, removed);
+      return;
+    }
     if (state.driver === 'server' && !state.activeId) return;
     const snapshot = snapshotState();
     // Убираем хвост из ответов ассистента (и ошибок), оставляем вопрос пользователя.
@@ -1094,6 +1235,12 @@
     const st = state.stream;
     if (!st) return;
     st.aborted = true;
+    if (st.kind === 'image' && st.driver === 'server' && state.driver === 'server') {
+      serverApi('/api/image/cancel', { method: 'POST', body: {} }).catch(() => {});
+    }
+    if (st.kind === 'image' && st.driver === 'cloud' && state.imageCloudAbort) {
+      try { state.imageCloudAbort.abort(); } catch (e) { /* ignore */ }
+    }
     try { st.controller.abort(); } catch (e) { /* ignore */ }
   }
 
@@ -1217,7 +1364,7 @@
     if (Array.isArray(ev.chats)) state.chats = ev.chats;
     if (ev.chat_id) state.activeId = ev.chat_id;
     if (ev.chat && Array.isArray(ev.chat.messages)) {
-      state.messages = ev.chat.messages.map((m) => Object.assign({}, m));
+      state.messages = mergeLocalImages(ev.chat_id || st.chatId || state.activeId, ev.chat.messages);
       expandedUsers.clear();
     }
     if (tot > 0) {
@@ -1304,7 +1451,7 @@
             const localLast = state.messages[state.messages.length - 1];
             const srvLast = serverMsgs[serverMsgs.length - 1];
             if (!localLast || localLast.role !== 'assistant' || localLast.text !== srvLast.text || !localLast.stopped) {
-              state.messages = serverMsgs.map((m) => Object.assign({}, m));
+              state.messages = mergeLocalImages(chatId, serverMsgs);
               expandedUsers.clear();
               if (state.renamingId !== chatId) renderAll(false);
             }
@@ -1349,18 +1496,21 @@
     const chat = store.chats[cid];
     clearPending();
     chat.messages = state.messages
-      .filter((m) => !m.error && (m.role === 'user' || m.role === 'assistant') && String(m.text || '') !== '')
-      .map((m) => {
-        const o = { role: m.role, text: String(m.text || ''), time: m.time || nowSec() };
-        if (m.stopped) o.stopped = true;
-        return o;
-      });
+      .filter((m) => !m.error && (m.role === 'user' || m.role === 'assistant') && (String(m.text || '') !== '' || !!m.image))
+      .map(cloudStoreMessage);
     const firstUser = chat.messages.find((m) => m.role === 'user');
-    if (firstUser) chat.title = truncateTitle(firstUser.text);
+    if (firstUser && firstUser.text) chat.title = truncateTitle(firstUser.text);
     chat.updated_ts = Date.now() / 1000;
     chat.updated = nowIso();
     store.active = cid;
-    saveCloudStore(store);
+    if (!saveCloudStore(store)) {
+      // Квота localStorage: убираем старые картинки, тексты чатов сохраняем.
+      for (const msg of chat.messages) {
+        if (!msg.image) continue;
+        delete msg.image; delete msg.imageMeta;
+        if (saveCloudStore(store)) break;
+      }
+    }
     state.chats = cloudChatsList(store);
   }
 
@@ -1708,6 +1858,7 @@
 
   async function loadServerSession(firstStatus) {
     stopPolling();
+    state.localImageCache = {};
     state.ready = false;
     const st = firstStatus || await serverApi('/api/status');
     applyServerStatus(st);
@@ -1778,8 +1929,11 @@
 
   function initCloud() {
     if (els.imageModal) closeModal(els.imageModal);
+    if (state.imageCloudAbort) { try { state.imageCloudAbort.abort(); } catch (e) {} }
+    state.imageCloudAbort = null; state.imageCloudStarting = false;
     stopImagePoll();
     state.imageLast = null; state.imageJob = null; state.imageStatus = null; state.imageStarting = false;
+    state.localImageCache = {};
     state.driver = 'cloud';
     state.serverBase = ''; state.serverSid = '';
     stopPolling();
@@ -1823,11 +1977,362 @@
   }
 
   /* ------------------------------ image generator ---------------------- */
-  const IMAGE_SUB_DEFAULT = 'Anima Turbo v1.2b · только безопасные (SFW) изображения · 768×768 ≈ 1–1,5 мин, 1024×1024 ≈ 2–2,5 мин';
+  const IMAGE_SUB_DEFAULT = 'Minio Художник · только безопасные (SFW) изображения · 768×768 ≈ 1–1,5 мин, 1024×1024 ≈ 2–2,5 мин';
+  const IMAGE_SUB_CLOUD = 'Minio Художник · только безопасные (SFW) изображения · 768×768 · ~5–15 с · не чаще 1 картинки в 45 с';
   const IMAGE_STAGES = {
-    loading: 'Запускаю Anima Turbo…', sampling: 'Рисую…', vae: 'Декодирую изображение…',
+    loading: 'Запускаю генератор…', sampling: 'Рисую…', vae: 'Декодирую изображение…',
     cancelling: 'Останавливаю…', done: 'Готово', cancelled: 'Отменено', error: 'Ошибка генерации',
   };
+  const IMAGE_SIZE_LABELS_CLOUD = {
+    '1024': '768×768 · онлайн',
+    '768': '768×768 · онлайн',
+  };
+  const IMAGE_SIZE_LABELS_LOCAL = {
+    '1024': '1024×1024 · качество (~2–2,5 мин)',
+    '768': '768×768 · быстрее (~1–1,5 мин)',
+  };
+
+  /* ---- SFW-фильтр (та же политика, что и на сервере) ---- */
+  const SFW_RU = /(?:^|[^а-яёa-z])(секс[а-яё]*|порн[а-яё]*|эрот[а-яё]*|ню|обнаж[а-яё]*|раздет[а-яё]*|раздева[а-яё]*|интим[а-яё]*|орги[а-яё]*|минет[а-яё]*|член[а-яё]*|вагин[а-яё]*|пенис[а-яё]*|груд[ьия][а-яё]*|сиськ[а-яё]*|попк[аиуе]|ягодиц[а-яё]*|соск[а-яё]*|эрекц[а-яё]*|мастурб[а-яё]*|сперм[а-яё]*|пошл[а-яё]*|разврат[а-яё]*|стриптиз[а-яё]*|проститут[а-яё]*|трахат[а-яё]*|трахн[а-яё]*|пизд[а-яё]*|изнасил[а-яё]*|педофил[а-яё]*|лоли[а-яё]*|фетиш[а-яё]*|бдсм[а-яё]*|хентай[а-яё]*|гол(?:ая|ой|ые|ую|ый|ого|ым|ых)|обезглавл[а-яё]*|расчлен[а-яё]*|трупы?)(?![а-яёa-z])/iu;
+  const SFW_EN = /(?:^|[^a-z])(nsfw|nudes?|naked|sex|sexual|sexy|porn[a-z]*|erotic[a-z]*|explicit|hentai|ecchi|lingerie|underwear|panties|bra|bikini|topless|nipples?|breasts?|boobs?|cleavage|genitals?|genitalia|penis|vagina|pussy|cock|dick|orgasm|fetish|bdsm|bondage|stripper|prostitut[a-z]*|rape|incest|loli|shota|seductive|sensual|thong|busty|milf|ahegao|rule34|gore|guro|dismember[a-z]*|snuff|r-?18|xxx)(?![a-z])/i;
+  const SFW_AGE = /(?:^|[^0-9a-z])(?:18\+|18\s*plus)(?![0-9a-z])/i;
+
+  function checkSfwJs(text) {
+    const s = String(text || '').replace(/ё/g, 'е').replace(/Ё/g, 'Е');
+    for (const rx of [SFW_RU, SFW_EN, SFW_AGE]) {
+      const m = s.match(rx);
+      if (m) {
+        const word = String(m[1] || m[0]).replace(/^[^а-яёa-z0-9]+/i, '').trim();
+        return {
+          ok: false, word,
+          error: 'Генератор Minio создаёт только безопасные (SFW) изображения: без эротики, обнажённости, сексуального и жестокого контента (сработало слово «' + word.slice(0, 40) + '»). Опиши другую, безопасную сцену.',
+        };
+      }
+    }
+    return { ok: true, word: '', error: '' };
+  }
+
+  /* ---- распознавание просьбы «нарисуй …» ---- */
+  function extractImagePrompt(raw) {
+    let s = String(raw || '').trim();
+    s = s.replace(/^(?:(?:пожалуйста|слушай|эй|окей|ок|давай|ну|could you|can you|would you|will you|please)[,\s]+)+/i, '');
+    s = s.replace(/^(?:(?:можешь|можете|ты можешь|вы можете)[,\s]+)/i, '');
+    s = s.replace(/^(?:нарисуй(?:-ка)?|нарисуйте|нарисуешь|нарисуете|нарисовать|рисуй(?:-ка)?|рисуйте|изобрази(?:те)?|изобразишь|сгенерируй(?:те)?|сгенерируешь|создай(?:те)?|создашь|сделай(?:те)?|сделаешь|покажи(?:те)?|draw|paint|sketch|generate|create|make|show)(?![а-яёa-z])[\s,:-]*/i, '');
+    s = s.replace(/^(?:(?:мне|нам|для меня|пожалуйста|me|us|for me|please)[,\s]+)+/i, '');
+    const cont = /^(?:картинку|картинка|рисунок|изображение|фото|фотографию|арт|иллюстрацию|постер|открытку|обои|аватар|логотип)(?:\s+|[:—–-]\s*|$)/i;
+    if (cont.test(s)) {
+      const rest = s.replace(cont, '');
+      if (!rest || !/^(?:с|со|про|на|в|во|из|от|для|под|без|о|об)(?![а-яёa-z])/i.test(rest)) s = rest;
+    }
+    s = s.replace(/^(?:(?:a|an|the)\s+)?(?:image|picture|photo|drawing|illustration|artwork|poster|wallpaper|portrait|landscape|art)\s+(?:of|showing|depicting)\s+/i, '');
+    s = s.replace(/^(?:for me|please)[,\s]+/i, '');
+    s = s.replace(/^[\s:,\-—–"«»']+|[\s.!?…"»']+$/g, '');
+    if (/^(?:пожалуйста|please)$/i.test(s)) s = '';
+    if (s.length > 1500) s = s.slice(0, 1500).trim();
+    return s;
+  }
+
+  function detectImageIntent(text) {
+    const raw = String(text || '').trim();
+    if (!raw || raw.length > 2500) return null;
+    const low = raw.toLowerCase().replace(/ё/g, 'е');
+    if (/^(?:как|что|зачем|почему|где|кто|когда|сколько|можно ли|объясни|расскажи|научи|покажи как|подскажи)(?![а-яёa-z])/.test(low)) return null;
+    if (/(?:^|\s)(?:не надо|не нужно|не рисуй|не рисуйте|не создавай|не генерируй)(?![а-яёa-z])/.test(low)) return null;
+    const lead = '^(?:(?:пожалуйста|слушай|эй|окей|ок|давай|ну)[,\\s]+)*(?:(?:можешь|можете|ты можешь|вы можете|could you|can you|would you|will you)[,\\s]+)?';
+    const strongRu = new RegExp(lead + '(?:нарисуй(?:-ка)?|нарисуйте|нарисуешь|нарисуете|нарисовать|рисуй(?:-ка)?|рисуйте|изобрази(?:те)?|изобразишь|сгенерируй(?:те)?|сгенерируешь)(?![а-яёa-z])', 'i');
+    const makeRu = new RegExp(lead + '(?:создай(?:те)?|создашь|сделай(?:те)?|сделаешь|покажи(?:те)?)\\s+(?:(?:мне|нам|пожалуйста)[,\\s]+)*(?:картинку|рисунок|изображение|фото|фотографию|арт|иллюстрацию|постер|открытку|обои|аватар|логотип|пейзаж|портрет)(?![а-яёa-z])', 'i');
+    const strongEn = new RegExp(lead + '(?:draw|paint|sketch)(?![a-z])', 'i');
+    const makeEn = new RegExp(lead + '(?:generate|create|make|show)\\s+(?:(?:me|us|please)[,\\s]+)*(?:(?:an?|the)\\s+)?(?:image|picture|photo|drawing|illustration|artwork|poster|wallpaper|portrait|landscape|art)(?![a-z])', 'i');
+    const matched = strongRu.test(raw) || makeRu.test(raw) || strongEn.test(raw) || makeEn.test(raw);
+    if (!matched) return null;
+    return extractImagePrompt(raw);
+  }
+
+  /* ---- онлайн-генерация (облачный режим) ---- */
+  function cloudCooldownLeft() {
+    return Math.max(0, Math.ceil(((Number(state.cloudImageCooldownUntil) || 0) - Date.now()) / 1000));
+  }
+  function setCloudCooldown(sec) {
+    const s = Math.max(0, Math.round(Number(sec) || 0));
+    if (!s) return;
+    state.cloudImageCooldownUntil = Date.now() + s * 1000;
+    try { localStorage.setItem(KV.imageCooldown, String(state.cloudImageCooldownUntil)); } catch (e) {}
+  }
+  function blobToDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(String(fr.result || ''));
+      fr.onerror = () => reject(new Error('Не удалось прочитать картинку'));
+      fr.readAsDataURL(blob);
+    });
+  }
+  async function cloudImageHttpError(res) {
+    let raw = '';
+    try { raw = await res.text(); } catch (e) {}
+    let retry = 0, code = '';
+    try {
+      const obj = JSON.parse(raw);
+      const er = obj && obj.error;
+      code = String((er && er.code) || '');
+      const m = String((er && er.message) || '').match(/Retry after\s+(\d+)\s*s/i);
+      if (m) retry = Number(m[1]) || 0;
+    } catch (e) {}
+    const h = Number(res.headers.get('retry-after'));
+    if (!retry && Number.isFinite(h) && h > 0) retry = Math.ceil(h);
+    let err;
+    if (res.status === 402 || code === 'FREE_LIMIT') {
+      retry = retry || CLOUD_IMAGE_COOLDOWN;
+      err = new Error('Лимит бесплатных картинок: одна картинка примерно раз в ' + CLOUD_IMAGE_COOLDOWN + ' секунд. Попробуй через ' + retry + ' с.');
+      err.retryAfter = retry;
+    } else if (res.status === 429) {
+      retry = retry || 60;
+      err = new Error('Сервис картинок перегружен. Попробуй ещё раз через ' + retry + ' с.');
+      err.retryAfter = retry;
+    } else if (res.status >= 500) {
+      err = new Error('Сервис картинок временно недоступен (HTTP ' + res.status + '). Попробуй позже.');
+    } else {
+      err = new Error('Не удалось создать картинку (HTTP ' + res.status + '). Попробуй ещё раз.');
+    }
+    return err;
+  }
+  async function cloudGenerateImage(prompt, opts) {
+    opts = opts || {};
+    const left = cloudCooldownLeft();
+    if (left > 0) {
+      const err = new Error('Лимит бесплатных картинок: одна картинка примерно раз в ' + CLOUD_IMAGE_COOLDOWN + ' секунд. Попробуй через ' + left + ' с.');
+      err.retryAfter = left;
+      throw err;
+    }
+    if (opts.signal && opts.signal.aborted) { const ae = new Error('aborted'); ae.name = 'AbortError'; throw ae; }
+    // Бесплатный онлайн-сервис отдаёт максимум 768×768 (проверено: запрос 1024 возвращает 768).
+    const size = 768;
+    const rawSeed = (opts.seed != null && Number.isFinite(Number(opts.seed)) && Number(opts.seed) >= 0)
+      ? Math.floor(Number(opts.seed))
+      : Math.floor(Math.random() * 2147483000);
+    const t0 = Date.now();
+    const fullPrompt = String(prompt || '').trim() + ', safe for work, wholesome';
+    const params = new URLSearchParams({ width: String(size), height: String(size), seed: String(rawSeed), nologo: 'true' });
+    const url = CLOUD_IMAGE_URL + encodeURIComponent(fullPrompt) + '?' + params.toString();
+    let res;
+    try {
+      res = await fetch(url, { method: 'GET', cache: 'no-store', signal: opts.signal, headers: { Accept: 'image/*' } });
+    } catch (e) {
+      if (e && e.name === 'AbortError') throw e;
+      throw new Error('Не удалось связаться с сервисом картинок. Проверь интернет и попробуй ещё раз.');
+    }
+    if (!res.ok) {
+      const err = await cloudImageHttpError(res);
+      if (err.retryAfter) setCloudCooldown(err.retryAfter);
+      throw err;
+    }
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (!ct.startsWith('image/')) {
+      try { await res.text(); } catch (e) {}
+      throw new Error('Сервис картинок вернул не изображение. Попробуй ещё раз.');
+    }
+    let blob;
+    try { blob = await res.blob(); } catch (e) {
+      if (e && e.name === 'AbortError') throw e;
+      throw new Error('Не удалось получить картинку.');
+    }
+    if (opts.signal && opts.signal.aborted) { const ae = new Error('aborted'); ae.name = 'AbortError'; throw ae; }
+    const image = await blobToDataUrl(blob);
+    if (!/^data:image\//.test(image)) throw new Error('Сервис картинок вернул повреждённое изображение.');
+    let iw = size, ih = size;
+    try {
+      if (typeof createImageBitmap === 'function') {
+        const bmp = await createImageBitmap(blob);
+        iw = Number(bmp.width) || size; ih = Number(bmp.height) || size;
+        if (bmp.close) bmp.close();
+      }
+    } catch (e) { /* оставляем запрошенный размер */ }
+    setCloudCooldown(CLOUD_IMAGE_COOLDOWN);
+    return {
+      image,
+      meta: {
+        prompt: String(prompt || '').trim(), width: iw, height: ih, seed: rawSeed,
+        model: 'Minio Художник', source: 'cloud',
+        elapsed: Math.max(0, Math.round((Date.now() - t0) / 100) / 10),
+      },
+    };
+  }
+
+  /* ---- локальная генерация (MinioWeb) ---- */
+  function abortError() { const e = new Error('aborted'); e.name = 'AbortError'; return e; }
+  function sleepMs(ms, signal) {
+    return new Promise((resolve, reject) => {
+      const onAbort = () => { cleanup(); reject(abortError()); };
+      const cleanup = () => { clearTimeout(t); if (signal) signal.removeEventListener('abort', onAbort); };
+      const t = setTimeout(() => { cleanup(); resolve(); }, ms);
+      if (signal) {
+        if (signal.aborted) { cleanup(); reject(abortError()); return; }
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+    });
+  }
+  async function localGenerateImageJob(prompt, opts) {
+    opts = opts || {};
+    const signal = opts.signal;
+    const body = {
+      prompt,
+      size: Number(opts.size) === 1024 ? 1024 : 768,
+      seed: (opts.seed != null && Number.isFinite(Number(opts.seed))) ? Math.floor(Number(opts.seed)) : -1,
+    };
+    const start = await serverApi('/api/image/generate', { method: 'POST', body, signal });
+    const jobId = start && start.job_id;
+    if (!jobId) throw new Error('Генератор не вернул номер задачи');
+    state.imageJob = jobId;
+    state.imageLast = null;
+    const t0 = Date.now();
+    while (true) {
+      await sleepMs(700, signal);
+      if (signal && signal.aborted) throw abortError();
+      let st;
+      try { st = await serverApi('/api/image/status'); } catch (e) {
+        if (signal && signal.aborted) throw abortError();
+        throw e;
+      }
+      if (st && st.busy) {
+        state.imageStatus = st;
+        if (opts.onProgress) opts.onProgress(st);
+        if (Date.now() - t0 > 15 * 60 * 1000) throw new Error('Генерация заняла слишком много времени');
+        continue;
+      }
+      if (st && st.result && st.result.job_id === jobId) {
+        state.imageStatus = st; state.imageJob = null; state.imageLast = st.result;
+        return st.result;
+      }
+      if (st && st.stage === 'cancelled') { state.imageJob = null; throw abortError(); }
+      if (st && st.error && !st.busy) {
+        state.imageJob = null;
+        throw new Error(st.error);
+      }
+      if (Date.now() - t0 > 15 * 60 * 1000) throw new Error('Генерация заняла слишком много времени');
+    }
+  }
+
+  /* ---- картинка из чата («нарисуй …») ---- */
+  function setTypingLabel(row, label) {
+    if (!row) return;
+    const bubble = row.querySelector('.bubble');
+    if (!bubble) return;
+    let tx = bubble.querySelector('.typing-text');
+    if (!tx) {
+      tx = document.createElement('span');
+      tx.className = 'typing-text';
+      tx.style.marginLeft = '8px'; tx.style.fontSize = '13px'; tx.style.color = 'var(--muted)';
+      bubble.appendChild(tx);
+    }
+    tx.textContent = label || 'Рисую картинку…';
+  }
+
+  function finishImageTurn(cloud) {
+    state.stream = null; state.controller = null;
+    state.busy = false;
+    if (cloud) cloudCommit();
+    else {
+      const c = state.chats.find((x) => x.id === state.activeId);
+      if (c) { c.updated_ts = Date.now() / 1000; c.count = state.messages.length; }
+    }
+    renderAll(true);
+    updateSendState();
+    focusInput();
+  }
+
+  function restoreImageTail(keep) {
+    if (!Array.isArray(keep) || !keep.length) return false;
+    for (const m of keep) state.messages.push(Object.assign({}, m));
+    return true;
+  }
+
+  async function runImageGeneration(prompt, raw, keepOnError) {
+    const cloud = state.driver === 'cloud';
+    const sfw = checkSfwJs(prompt);
+    if (!sfw.ok) {
+      clearPending();
+      if (!restoreImageTail(keepOnError)) state.messages.push({ role: 'assistant', text: sfw.error, error: true, time: nowSec() });
+      finishImageTurn(cloud);
+      toast('Запрос отклонён: только безопасные (SFW) картинки', true);
+      return;
+    }
+    const ctrl = new AbortController();
+    const row = typingNode('Рисую картинку…');
+    row.querySelector('.bubble').classList.add('has-typing-label');
+    els.messages.appendChild(row);
+    const st = { kind: 'image', driver: state.driver, controller: ctrl, aborted: false, row, text: '', chatId: state.activeId };
+    state.controller = ctrl;
+    state.stream = st;
+    scrollToBottom(true);
+    try {
+      const size = cloud
+        ? 768
+        : ((/(?:1024|высок\w*\s+качеств|качествен|hd|больш\w+\s+размер)/i.test(String(raw || ''))) ? 1024 : 768);
+      const res = cloud
+        ? await cloudGenerateImage(prompt, {
+            size, seed: -1, signal: ctrl.signal,
+            onProgress: (label) => setTypingLabel(row, label),
+          })
+        : await localGenerateImageJob(prompt, {
+            size, seed: -1, signal: ctrl.signal,
+            onProgress: (s) => setTypingLabel(row, (s && s.stage === 'sampling' && s.progress) ? s.progress : (IMAGE_STAGES[s && s.stage] || 'Рисую картинку…')),
+          });
+      if (state.stream !== st) return;
+      clearPending();
+      const userMsg = state.messages.length && state.messages[state.messages.length - 1].role === 'user'
+        ? state.messages[state.messages.length - 1] : null;
+      const asstMsg = {
+        role: 'assistant',
+        text: 'Картинка готова: «' + prompt + '»',
+        time: nowSec(),
+        image: res.image,
+        imageMeta: Object.assign({ prompt, model: 'Minio Художник', source: cloud ? 'cloud' : 'local' }, res.meta || {}),
+      };
+      state.messages.push(asstMsg);
+      if (!cloud) cacheLocalImageTurn(state.activeId, userMsg, asstMsg, keepOnError);
+      finishImageTurn(cloud);
+    } catch (e) {
+      if (state.stream !== st) return;
+      clearPending();
+      if (isAbort(e, st)) {
+        if (!restoreImageTail(keepOnError)) state.messages.push({ role: 'assistant', text: 'Генерация картинки остановлена.', time: nowSec(), stopped: true });
+        finishImageTurn(cloud);
+      } else {
+        const msg = (e && e.message) || 'Не удалось создать картинку';
+        if (restoreImageTail(keepOnError)) {
+          finishImageTurn(cloud);
+          toast('Новый вариант не получился: ' + String(msg).replace(/\.+$/, '') + '. Прежняя картинка сохранена.', true);
+        } else {
+          state.messages.push({ role: 'assistant', text: msg, error: true, time: nowSec() });
+          toast('Ошибка: ' + msg, true);
+          finishImageTurn(cloud);
+        }
+      }
+    }
+  }
+
+  async function sendImageMessage(raw, prompt) {
+    state.messages.push({ role: 'user', text: raw, time: nowSec(), pending: true });
+    if (state.driver === 'cloud') cloudEnsureChat(raw);
+    state.busy = true;
+    renderMessages(true);
+    updateSendState();
+    await runImageGeneration(prompt, raw);
+  }
+
+  /* ---- окно генератора картинок ---- */
+  function imageSubDefault() { return state.driver === 'cloud' ? IMAGE_SUB_CLOUD : IMAGE_SUB_DEFAULT; }
+  function configureImageModal() {
+    const cloud = state.driver === 'cloud';
+    if (els.imageSub) els.imageSub.textContent = imageSubDefault();
+    if (els.imageStepsField) els.imageStepsField.hidden = cloud;
+    if (els.imageSizeField) els.imageSizeField.hidden = cloud;
+    if (els.imagePrompt) els.imagePrompt.maxLength = cloud ? CLOUD_IMAGE_MAX_PROMPT : 1500;
+    const labels = cloud ? IMAGE_SIZE_LABELS_CLOUD : IMAGE_SIZE_LABELS_LOCAL;
+    for (const k of Object.keys(labels)) {
+      const opt = els.imageSize && els.imageSize.querySelector('option[value="' + k + '"]');
+      if (opt) opt.textContent = labels[k];
+    }
+  }
 
   function stopImagePoll() { if (state.imagePoll) { clearTimeout(state.imagePoll); state.imagePoll = null; } }
   function imageShowError(msg) {
@@ -1857,7 +2362,7 @@
       const cancelling = st.stage === 'cancelling';
       els.imageCancelBtn.disabled = cancelling;
       els.imageCancelBtn.hidden = cancelling;
-      els.imageNote.textContent = 'Идёт генерация. Чат продолжает работать, но отвечает медленнее: Qwen3.5 и Anima Turbo делят видеокарту 4 ГБ.';
+      els.imageNote.textContent = 'Идёт генерация. Чат продолжает работать, но может отвечать медленнее: модель и генератор картинок делят ресурсы компьютера.';
     } else {
       els.imageProgress.hidden = true;
     }
@@ -1868,13 +2373,17 @@
     state.imageLast = res;
     const m = res.meta || {};
     els.imageOut.src = res.image;
-    els.imageMeta.textContent = (m.width || '—') + '×' + (m.height || '—') +
-      ' · шагов: ' + (m.steps != null ? m.steps : '—') +
-      ' · seed: ' + (m.seed != null ? m.seed : '—') +
-      (m.elapsed ? ' · ' + m.elapsed + ' с' : '') +
-      ' · ' + (m.model || 'Anima Turbo') + (note ? ' · ' + note : '');
+    const parts = [(m.width || '—') + '×' + (m.height || '—')];
+    if (m.steps != null) parts.push('шагов: ' + m.steps);
+    parts.push('seed: ' + (m.seed != null ? m.seed : '—'));
+    if (m.elapsed) parts.push(m.elapsed + ' с');
+    parts.push(m.model || 'Minio Художник');
+    if (note) parts.push(note);
+    els.imageMeta.textContent = parts.join(' · ');
+    const ext = /^data:image\/png/i.test(res.image) ? 'png' : 'jpg';
     els.imageDownload.href = res.image;
-    els.imageDownload.download = 'minio-anima-' + (m.seed != null ? m.seed : 'image') + '.png';
+    els.imageDownload.download = 'minio-image-' + (m.seed != null ? m.seed : 'image') + '.' + ext;
+    els.imageDownload.textContent = ext === 'png' ? 'Скачать PNG' : 'Скачать JPG';
     els.imageResult.hidden = false;
     try { els.imageResult.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {}
   }
@@ -1909,7 +2418,6 @@
     }
     const res = st.result;
     const wantId = state.imageJob;
-    const active = state.imageStatus || st;
     if (res && res.image && (!wantId || res.job_id === wantId)) {
       if (!state.imageLast || state.imageLast.job_id !== res.job_id) imageShowResult(res);
       if (wantId === res.job_id) state.imageJob = null;
@@ -1935,27 +2443,110 @@
   }
 
   function openImageModal() {
-    const info = state.status && state.status.image;
-    if (state.driver !== 'server' || !(info && info.available)) {
+    if (!imageCapable()) {
       toast('Генератор картинок доступен в локальной версии Minio AI — запусти MinioWeb.exe на этом компьютере', true);
       return;
     }
+    const cloud = state.driver === 'cloud';
     imageShowError('');
-    els.imageSub.textContent = IMAGE_SUB_DEFAULT;
-    if (state.imageLast && !(state.imageStatus && state.imageStatus.busy)) imageShowResult(state.imageLast, 'сохранено в этой вкладке');
-    else if (els.imageResult) els.imageResult.hidden = true;
+    configureImageModal();
+    if (cloud) {
+      if (els.imageResult) {
+        if (state.imageLast) imageShowResult(state.imageLast, 'сохранено в этой вкладке');
+        else els.imageResult.hidden = true;
+      }
+      if (els.imageProgress) els.imageProgress.hidden = true;
+      els.imageGenBtn.disabled = !!state.imageCloudStarting;
+      els.imageGenBtn.textContent = state.imageCloudStarting ? 'Идёт генерация…' : 'Создать картинку';
+    } else {
+      if (state.imageLast && !(state.imageStatus && state.imageStatus.busy)) imageShowResult(state.imageLast, 'сохранено в этой вкладке');
+      else if (els.imageResult) els.imageResult.hidden = true;
+    }
     openModal(els.imageModal);
     setTimeout(() => { try { els.imagePrompt.focus({ preventScroll: true }); } catch (e) {} }, 80);
-    refreshImageStatus(false).then((st) => { if (st && st.busy) scheduleImagePoll(); });
+    if (!cloud) refreshImageStatus(false).then((st) => { if (st && st.busy) scheduleImagePoll(); });
+  }
+
+  async function startCloudImageGenerate() {
+    if (state.imageCloudStarting) return;
+    const prompt = String(els.imagePrompt.value || '').trim();
+    if (prompt.length < 3) {
+      imageShowError('Опиши, что нарисовать (минимум 3 символа).');
+      toast('Опиши, что нарисовать', true);
+      try { els.imagePrompt.focus(); } catch (e) {}
+      return;
+    }
+    if (prompt.length > CLOUD_IMAGE_MAX_PROMPT) {
+      imageShowError('Для онлайн-генерации опиши картинку короче: до ' + CLOUD_IMAGE_MAX_PROMPT + ' символов.');
+      return;
+    }
+    const sfw = checkSfwJs(prompt);
+    if (!sfw.ok) {
+      imageShowError(sfw.error);
+      toast('Запрос отклонён SFW-фильтром', true);
+      return;
+    }
+    const size = 768;
+    let seed = Number(els.imageSeed.value);
+    if (!Number.isFinite(seed) || seed < 0) seed = -1; else seed = Math.floor(seed);
+    const ctrl = new AbortController();
+    state.imageCloudAbort = ctrl;
+    state.imageCloudStarting = true;
+    imageShowError('');
+    els.imageGenBtn.disabled = true;
+    els.imageGenBtn.textContent = 'Рисую…';
+    if (els.imageResult) els.imageResult.hidden = true;
+    els.imageProgress.hidden = false;
+    els.imageBarWrap.classList.add('indeterminate');
+    els.imageBar.style.width = '';
+    els.imageStage.textContent = 'Рисую картинку…';
+    els.imagePercent.textContent = '';
+    els.imageCancelBtn.hidden = false;
+    els.imageCancelBtn.disabled = false;
+    els.imageNote.textContent = 'Онлайн-генерация обычно занимает 5–15 секунд. Лимит — примерно одна картинка в 45 секунд.';
+    try {
+      const res = await cloudGenerateImage(prompt, { size, seed, signal: ctrl.signal });
+      state.imageCloudStarting = false;
+      state.imageCloudAbort = null;
+      els.imageProgress.hidden = true;
+      els.imageGenBtn.disabled = false;
+      els.imageGenBtn.textContent = 'Создать картинку';
+      if (state.driver !== 'cloud') return;
+      imageShowError('');
+      imageShowResult(res, 'онлайн');
+    } catch (e) {
+      state.imageCloudStarting = false;
+      state.imageCloudAbort = null;
+      els.imageProgress.hidden = true;
+      els.imageGenBtn.disabled = false;
+      els.imageGenBtn.textContent = 'Создать картинку';
+      if (state.driver !== 'cloud') return;
+      if (e && e.name === 'AbortError') {
+        imageShowError('');
+        toast('Генерация остановлена');
+        if (els.imageResult) els.imageResult.hidden = !state.imageLast;
+      } else {
+        const msg = (e && e.message) || 'Не удалось создать картинку';
+        imageShowError(msg);
+        if (els.imageResult) els.imageResult.hidden = !state.imageLast;
+      }
+    }
   }
 
   async function startImageGenerate() {
+    if (state.driver === 'cloud') { await startCloudImageGenerate(); return; }
     if (state.imageStarting) return;
     const prompt = String(els.imagePrompt.value || '').trim();
     if (prompt.length < 3) {
       imageShowError('Опиши, что нарисовать (минимум 3 символа).');
       toast('Опиши, что нарисовать', true);
       try { els.imagePrompt.focus(); } catch (e) {}
+      return;
+    }
+    const sfw = checkSfwJs(prompt);
+    if (!sfw.ok) {
+      imageShowError(sfw.error);
+      toast('Запрос отклонён SFW-фильтром', true);
       return;
     }
     if (state.imageStatus && state.imageStatus.busy) { toast('Уже идёт генерация — дождись окончания', true); return; }
@@ -1991,6 +2582,10 @@
   }
 
   async function cancelImageGenerate() {
+    if (state.driver === 'cloud') {
+      if (state.imageCloudAbort) { try { state.imageCloudAbort.abort(); } catch (e) {} }
+      return;
+    }
     if (!state.imageStatus || !state.imageStatus.busy) return;
     els.imageCancelBtn.disabled = true;
     try {
@@ -2007,7 +2602,7 @@
     if (!m) return;
     els.imagePrompt.value = m.prompt || '';
     els.imageSize.value = String(m.width || 1024);
-    els.imageSteps.value = m.steps || 8;
+    if (els.imageSteps) els.imageSteps.value = m.steps || 8;
     els.imageSeed.value = '-1';
     startImageGenerate();
   }
@@ -2125,6 +2720,7 @@
     els.retryBtn.addEventListener('click', retryBackend);
 
     if (els.imageBtn) els.imageBtn.addEventListener('click', () => { closeMobileSidebar(); openImageModal(); });
+    if (els.imageBtnTop) els.imageBtnTop.addEventListener('click', () => { openImageModal(); });
     if (els.imageGenBtn) els.imageGenBtn.addEventListener('click', startImageGenerate);
     if (els.imageCancelBtn) els.imageCancelBtn.addEventListener('click', cancelImageGenerate);
     if (els.imageAgainBtn) els.imageAgainBtn.addEventListener('click', imageAgain);

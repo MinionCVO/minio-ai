@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Minio AI — генератор безопасных (SFW) изображений на Anima Turbo v1.2b.
+"""Minio AI — генератор безопасных (SFW) изображений Minio Художник.
 
-Движок: stable-diffusion.cpp (sd-cli.exe, CUDA 12) в runtime/sdcpp.
-Модель: Anima Turbo v1.2b Q8_0 + текстовый энкодер Qwen3-0.6B-Base + Qwen-Image VAE.
+Локальный движок в runtime/sdcpp (sd-cli.exe, CUDA 12) и веса Minio Художник
+(диффузионная модель, текстовый энкодер и VAE в runtime/sdcpp/models).
 Генерация идёт в отдельном процессе и не блокирует чат; готовая картинка
 отдаётся в браузер как data URL и не сохраняется в папке проекта.
 Только безопасные (SFW) сцены: эротика, обнажённость и жестокость отклоняются.
@@ -25,7 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SDCPP_DIR = os.path.join(HERE, "runtime", "sdcpp")
 MODELS_DIR = os.path.join(SDCPP_DIR, "models")
 SD_CLI = os.path.join(SDCPP_DIR, "sd-cli.exe")
-MODEL_NAME = "Anima Turbo v1.2b"
+MODEL_NAME = "Minio Художник"
 DIFFUSION_MODEL = os.path.join(MODELS_DIR, "diffusion_models", "anima-turbo-v1.2b-Q8_0.gguf")
 VAE_MODEL = os.path.join(MODELS_DIR, "vae", "qwen_image_vae.safetensors")
 TEXT_ENCODER = os.path.join(MODELS_DIR, "text_encoders", "Qwen3-0.6B-Base.Q8_0.gguf")
@@ -155,7 +155,7 @@ class ImageService:
                 "available": self.available(),
                 "public": self.public,
                 "model": MODEL_NAME,
-                "engine": "stable-diffusion.cpp · CUDA",
+                "engine": "Minio Художник · CUDA",
                 "device": "NVIDIA GeForce GTX 1050 Ti · CUDA (offload)",
                 "sfw_only": True,
                 "busy": self.busy,
@@ -187,7 +187,7 @@ class ImageService:
                 raise ImageUnavailableError("Генерация изображений доступна только в локальной версии Minio AI.")
             if not self.available():
                 raise ImageUnavailableError(
-                    "Генератор изображений не установлен: нет runtime/sdcpp или весов Anima Turbo v1.2b."
+                    "Генератор изображений не установлен: нет runtime/sdcpp или весов Minio Художник."
                 )
             if self.busy:
                 raise ImageBusyError("Уже идёт генерация изображения — дождись окончания или нажми «Остановить».")
@@ -233,7 +233,7 @@ class ImageService:
             self.busy = True
             self._stop_req = False
             self.stage = "loading"
-            self.progress = "Запускаю Anima Turbo…"
+            self.progress = "Запускаю генератор…"
             self.percent = 2
             self.error = ""
             self.started = time.time()
@@ -414,7 +414,7 @@ class ImageService:
             except Exception:
                 pass
             elapsed = round(time.time() - self.started, 1) if self.started else 0.0
-            msg = f"Anima Turbo завершилась с кодом {rc}" + (f": {tail}" if tail else ".")
+            msg = f"Генератор Minio завершился с кодом {rc}" + (f": {tail}" if tail else ".")
             self._set(stage="error", progress="Ошибка генерации", percent=0, error=msg,
                       busy=False, proc=None, job=None, started=0.0, last_elapsed=elapsed)
         except Exception as e:  # noqa: BLE001

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Minio AI — нативное внимание 200K</title>
-  <meta name="description" content="Minio AI — интерфейс в духе DeepSeek/ChatGPT и нативное внимание 200K токенов: Qwen3.5 2B через llama.cpp. Жёлтое солнце, история чатов, стриминг ответов.">
+  <meta name="description" content="Minio AI — интерфейс в духе DeepSeek/ChatGPT и нативное внимание 200K токенов: чаты, картинки, стриминг ответов. Жёлтое солнце.">
   <meta name="theme-color" content="#161513">
   <meta name="color-scheme" content="dark light">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -50,7 +50,7 @@
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
           <span>Настройки</span>
         </button>
-        <button class="side-row" id="imageBtn" type="button" hidden title="Генератор безопасных изображений Anima Turbo">
+        <button class="side-row" id="imageBtn" type="button" hidden title="Создать картинку по описанию">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg>
           <span>Картинки</span>
         </button>
@@ -118,6 +118,10 @@
                 <span class="sug-icon" aria-hidden="true">✨</span>
                 <span class="sug-text"><b>Придумай что-нибудь</b><small>Кот-программист ищет имя</small></span>
               </button>
+              <button type="button" class="suggestion suggestion-wide" data-prompt="Нарисуй рыжего кота в полосатом шарфе на фоне зимнего заката">
+                <span class="sug-icon" aria-hidden="true">🎨</span>
+                <span class="sug-text"><b>Нарисуй картинку</b><small>Кот в шарфе · просто попроси «нарисуй …»</small></span>
+              </button>
             </div>
 
             <p class="welcome-note" id="welcomeNote" hidden></p>
@@ -129,7 +133,7 @@
               <span class="load-pct" id="loadPct"></span>
             </div>
             <div class="progress indeterminate" id="progress"><div class="progress-bar" id="progressBar"></div></div>
-            <p class="load-note" id="loadNote">Первый запуск скачивает llama.cpp и модель Qwen3.5 (≈1,2 ГБ) в папку runtime/. Дальше всё запускается локально за несколько секунд.</p>
+            <p class="load-note" id="loadNote">Первый запуск готовит движок и модель Minio (≈1,2 ГБ) в папку runtime/. Дальше всё запускается локально за несколько секунд.</p>
             <button class="primary-btn" id="retryBtn" type="button" hidden>Попробовать снова</button>
           </div>
 
@@ -141,12 +145,15 @@
         <div class="composer-box">
           <form class="composer" id="composer">
             <textarea id="input" rows="1" maxlength="600000" placeholder="Напиши сообщение Minio AI…" autocomplete="off" spellcheck="false" disabled></textarea>
+            <button type="button" class="composer-img-btn" id="imageBtnTop" title="Нарисовать картинку" aria-label="Нарисовать картинку" hidden>
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg>
+            </button>
             <button type="submit" class="send-btn" id="sendBtn" title="Отправить" aria-label="Отправить" disabled>
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
             </button>
           </form>
           <div class="composer-foot">
-            <span class="composer-chip" id="composerChip">Qwen3.5 · 200K нативно</span>
+            <span class="composer-chip" id="composerChip">Minio 2B · 200K нативно</span>
             <span class="hint" id="composerHint">Enter — отправить, Shift+Enter — новая строка. Модель может ошибаться.</span>
           </div>
         </div>
@@ -162,7 +169,7 @@
           <img src="avatar.svg" alt="" width="44" height="44">
           <div>
             <h2 id="settingsTitle">Настройки Minio AI</h2>
-            <p class="modal-sub" id="settingsSub">Нативное внимание 200K, локальная модель Qwen3.5 через llama.cpp.</p>
+            <p class="modal-sub" id="settingsSub">Нативное внимание 200K, локальная модель Minio.</p>
           </div>
         </div>
         <button class="icon-btn modal-close" type="button" data-close="settingsModal" aria-label="Закрыть">
@@ -171,7 +178,7 @@
       </div>
 
       <div class="info-grid">
-        <div><small>Модель</small><b id="infoModel">Qwen3.5 2B · Q4_K_M</b></div>
+        <div><small>Модель</small><b id="infoModel">Minio 2B · Q4_K_M</b></div>
         <div><small>Устройство</small><b id="infoDevice">—</b></div>
         <div><small>Окно контекста</small><b id="infoContext">200K</b></div>
         <div><small>Версия</small><b id="infoVersion">v2.2.0</b></div>
@@ -244,7 +251,7 @@
           <img src="avatar.svg" alt="" width="44" height="44">
           <div>
             <h2 id="imageTitle">Генератор картинок</h2>
-            <p class="modal-sub" id="imageSub">Anima Turbo v1.2b · только безопасные (SFW) изображения · 768×768 ≈ 1–1,5 мин, 1024×1024 ≈ 2–2,5 мин</p>
+            <p class="modal-sub" id="imageSub">Minio Художник · только безопасные (SFW) изображения</p>
           </div>
         </div>
         <button class="icon-btn modal-close" type="button" data-close="imageModal" aria-label="Закрыть">
@@ -253,7 +260,7 @@
       </div>
 
       <label class="field field-wide image-prompt-field">
-        <span>Что нарисовать <small>(до 1500 символов; без эротики, обнажённости и жестокости; лучше всего работает английский)</small></span>
+        <span>Что нарисовать <small>(до 1500 символов, в онлайн-режиме — до 700; без эротики, обнажённости и жестокости; лучше всего работает английский)</small></span>
         <textarea id="imagePrompt" rows="3" maxlength="1500" placeholder="A cozy wooden cabin in a snowy pine forest under the northern lights, warm glowing windows, starry sky, detailed landscape painting"></textarea>
       </label>
 
@@ -265,14 +272,14 @@
       </div>
 
       <div class="image-options">
-        <label class="field">
+        <label class="field" id="imageSizeField">
           <span>Размер</span>
           <select id="imageSize">
             <option value="1024">1024×1024 · качество (~2–2,5 мин)</option>
             <option value="768">768×768 · быстрее (~1–1,5 мин)</option>
           </select>
         </label>
-        <label class="field">
+        <label class="field" id="imageStepsField">
           <span>Шаги <small>(6–14)</small></span>
           <input type="number" id="imageSteps" min="6" max="14" step="1" value="8" inputmode="numeric">
         </label>
@@ -284,11 +291,11 @@
 
       <div class="image-progress" id="imageProgress" hidden>
         <div class="load-row">
-          <span class="load-label" id="imageStage">Запускаю Anima Turbo…</span>
+          <span class="load-label" id="imageStage">Запускаю генератор…</span>
           <span class="load-pct" id="imagePercent">0%</span>
         </div>
         <div class="progress" id="imageBarWrap"><div class="progress-bar" id="imageBar"></div></div>
-        <p class="load-note" id="imageNote">Идёт генерация. Чат продолжает работать, но будет отвечать медленнее: Qwen3.5 и Anima Turbo делят видеокарту 4 ГБ.</p>
+        <p class="load-note" id="imageNote">Идёт генерация. Чат продолжает работать, но может отвечать медленнее: модель и генератор картинок делят ресурсы компьютера.</p>
         <button class="ghost-btn" id="imageCancelBtn" type="button">Остановить</button>
       </div>
 
@@ -298,12 +305,12 @@
         <img id="imageOut" alt="Сгенерированное изображение" width="1024" height="1024">
         <div class="image-meta" id="imageMeta"></div>
         <div class="archive-actions">
-          <a class="primary-btn image-download" id="imageDownload" download="minio-anima.png">Скачать PNG</a>
+          <a class="primary-btn image-download" id="imageDownload" download="minio-image.png">Скачать</a>
           <button class="ghost-btn" id="imageAgainBtn" type="button">Ещё вариант</button>
         </div>
       </div>
 
-      <p class="archive-note image-foot-note">Картинка не сохраняется в папке проекта: она приходит в браузер и скачивается только по кнопке. Сервер отклоняет запросы с эротикой, обнажённостью, сексуальным или жестоким содержанием.</p>
+      <p class="archive-note image-foot-note">Картинка не сохраняется в папке проекта: она остаётся в браузере и скачивается только по кнопке. Генератор создаёт только безопасные (SFW) изображения: без эротики, обнажённости и жестокости.</p>
 
       <div class="archive-actions image-actions">
         <button type="button" class="ghost-btn" data-close="imageModal">Закрыть</button>

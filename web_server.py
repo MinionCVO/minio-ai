@@ -60,7 +60,9 @@ PUBLIC_RATE_WINDOW = 300
 DEFAULT_SYSTEM_PROMPT = (
     "Ты — Minio AI, дружелюбный и честный помощник. Отвечай на языке пользователя, "
     "понятно и по делу. Если не уверен в факте — честно скажи об этом, не выдумывай. "
-    "Оформляй ответ аккуратно: markdown, списки, короткие абзацы и блоки кода, где уместно."
+    "Оформляй ответ аккуратно: markdown, списки, короткие абзацы и блоки кода, где уместно. "
+    "Ты умеешь создавать картинки: если просят нарисовать или сгенерировать изображение, не говори, что не умеешь — "
+    "подскажи написать «нарисуй …» или нажать кнопку «Картинки»."
 )
 DEFAULT_SETTINGS = {
     "temperature": 0.7,
@@ -1084,7 +1086,7 @@ class Handler(BaseHTTPRequestHandler):
 # ---------------------------------------------------------------------------
 def main(argv=None):
     global LLM, IMAGE, QUIET, PUBLIC_MODE, SESSION_DIR, SESSIONS_FILE, BACKEND_CFG
-    p = argparse.ArgumentParser(description="Minio AI Web — чат с нативным контекстом 200K (Qwen3.5 + llama.cpp)")
+    p = argparse.ArgumentParser(description="Minio AI Web — чат с нативным контекстом 200K (движок Minio)")
     p.add_argument("--host", default="127.0.0.1", help="адрес (по умолчанию только localhost)")
     p.add_argument("--port", type=int, default=8080, help="порт (по умолчанию 8080)")
     p.add_argument("--device", choices=["auto", "vulkan", "cuda", "cpu"], default="auto",
@@ -1122,7 +1124,7 @@ def main(argv=None):
 
     print("=" * 68, flush=True)
     print(f"Minio AI Web {APP_VERSION} «{APP_CODENAME}»" + (" — ПУБЛИЧНЫЙ РЕЖИМ" if PUBLIC_MODE else ""), flush=True)
-    print("Движок: llama.cpp + Qwen3.5 GGUF, нативное внимание модели 262 144 токена.", flush=True)
+    print("Движок: Minio Engine + веса Minio 2B, нативное внимание модели 262 144 токена.", flush=True)
 
     load_store()
     mem = _read_memory()
@@ -1144,9 +1146,9 @@ def main(argv=None):
     else:
         print(f"Память: chat_memory.json (имя: {mem.get('name') or 'не задано'}, фактов: {len(mem.get('facts') or [])}) — только чтение.", flush=True)
     print(f"Окно контекста: {args.ctx:,} токенов (нативное, без RAG-архива).".replace(",", " "), flush=True)
-    print("Движок и модель лежат в папке runtime/ (llama.cpp, Qwen3.5 GGUF, Anima Turbo для картинок; логи — runtime/logs/).", flush=True)
+    print("Движок и модель лежат в папке runtime/ (движок Minio, веса Minio 2B, генератор картинок Minio Художник; логи — runtime/logs/).", flush=True)
     if not PUBLIC_MODE:
-        print("Генератор картинок: Anima Turbo v1.2b · только безопасные (SFW) сцены, если движок установлен в runtime/sdcpp/.", flush=True)
+        print("Генератор картинок: Minio Художник · только безопасные (SFW) сцены, если движок установлен в runtime/sdcpp/.", flush=True)
     print(f"Открой в браузере: {url}", flush=True)
     print("Остановка: Ctrl+C в этом окне.", flush=True)
     print("=" * 68, flush=True)

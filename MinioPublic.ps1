@@ -179,7 +179,7 @@ try {
   Write-Host ""
   Write-Host "    $publicUrl" -ForegroundColor Cyan
   Write-Host ""
-  Write-Host "  Это полная версия с сервером: жёлтое солнце, нативное внимание 200K (Qwen3.5 + llama.cpp), генератор безопасных картинок Anima Turbo." -ForegroundColor Gray
+  Write-Host "  Это полная версия с сервером: жёлтое солнце, нативное внимание 200K и генератор безопасных картинок Minio Художник." -ForegroundColor Gray
   Write-Host "  У каждого посетителя свои чаты и память; твои личные данные не доступны." -ForegroundColor Gray
   Write-Host "  Ссылка работает, пока открыто это окно и компьютер включён." -ForegroundColor Gray
   Write-Host "  Ctrl+C — остановить туннель и публичный сервер." -ForegroundColor DarkGray

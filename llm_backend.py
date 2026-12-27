@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""Локальный LLM-бэкенд Minio AI: llama.cpp (llama-server) + Qwen3.5.
+"""Локальный LLM-бэкенд Minio AI: движок Minio + веса Minio 2B / 0.8B.
 
-Модель Qwen3.5 (2B или 0.8B, GGUF Q4_K_M) имеет НАТИВНОЕ окно внимания
+Модель Minio (2B или 0.8B, GGUF Q4_K_M) имеет НАТИВНОЕ окно внимания
 262 144 токена (max_position_embeddings=262144). Minio AI запускает её с
 окном 204 800 токенов (200K) — это настоящее внимание модели по всему
 контексту, без RAG-архива и без обрезки до 512 токенов.
@@ -44,16 +44,18 @@ LLAMA_URLS = {
 MODEL_CANDIDATES = [
     ("Qwen3.5-2B-Q4_K_M.gguf",
      "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf",
-     "Qwen3.5 2B"),
+     "Minio 2B"),
     ("Qwen3.5-0.8B-Q4_K_M.gguf",
      "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_K_M.gguf",
-     "Qwen3.5 0.8B"),
+     "Minio 0.8B"),
 ]
 
 DEFAULT_SYSTEM_PROMPT = (
     "Ты — Minio AI, дружелюбный и честный помощник. Отвечай на языке пользователя, "
     "понятно и по делу. Если не уверен в факте — честно скажи об этом, не выдумывай. "
-    "Оформляй ответ аккуратно: списки, короткие абзацы, при необходимости markdown."
+    "Оформляй ответ аккуратно: списки, короткие абзацы, при необходимости markdown. "
+    "Ты умеешь создавать картинки: если просят нарисовать или сгенерировать изображение, не говори, что не умеешь — "
+    "подскажи написать «нарисуй …» или нажать кнопку «Картинки»."
 )
 
 
@@ -142,9 +144,9 @@ def _model_name(path):
     base = os.path.basename(path)
     low = base.lower()
     if "2b" in low:
-        return "Qwen3.5 2B"
+        return "Minio 2B"
     if "0.8b" in low:
-        return "Qwen3.5 0.8B"
+        return "Minio 0.8B"
     return base.rsplit(".", 1)[0]
 
 
@@ -299,7 +301,7 @@ class LlamaBackend:
         self.context = self.want_context
         self.native_context = NATIVE_CONTEXT
         self.device_label = ""
-        self.backend_label = "llama.cpp"
+        self.backend_label = "Minio Engine"
         self.kind = ""
         self.loaded_at = 0.0
         self._thread = None
@@ -359,18 +361,18 @@ class LlamaBackend:
                 # Если Vulkan-сборки нет, а CPU уже есть — не тянем 30 МБ без нужды?
                 # Нет: GPU в разы быстрее, пробуем Vulkan первым.
                 pass
-            self._set("starting", f"Готовлю llama.cpp ({k})…")
+            self._set("starting", "Готовлю движок Minio…")
             if _ensure_llama(k):
                 exe, self.kind = _llama_exe(k), k
                 break
         if not exe:
-            self._set("error", error="Не удалось подготовить llama.cpp (нет интернета или сборка недоступна).")
+            self._set("error", error="Не удалось подготовить движок Minio (нет интернета или сборка недоступна).")
             return
 
-        self._set("starting", "Ищу модель Qwen3.5…")
+        self._set("starting", "Ищу модель Minio…")
         model = _pick_model(auto_download=True)
         if not model:
-            self._set("error", error="Модель Qwen3.5 не найдена и не скачалась. Проверь интернет и перезапусти Minio AI.")
+            self._set("error", error="Модель Minio не найдена и не скачалась. Проверь интернет и перезапусти Minio AI.")
             return
         self.model_path = model
         self.model_name = _model_name(model)
@@ -409,7 +411,7 @@ class LlamaBackend:
         self._set("error", error="Не удалось запустить модель. " + " | ".join(errors[-2:]))
 
     def _attach_external(self, url):
-        self._set("loading", "Подключаюсь к llama-server…")
+        self._set("loading", "Подключаюсь к движку Minio…")
         self.external = True
         self.base = url
         self.port = 0
@@ -448,7 +450,7 @@ class LlamaBackend:
             stdin=subprocess.DEVNULL, creationflags=creation,
         )
         self._job = _assign_kill_on_close_job(self.proc)
-        self.backend_label = "llama.cpp " + ("Vulkan" if gpu else "CPU")
+        self.backend_label = "Minio Engine · " + ("Vulkan" if gpu else "CPU")
         if gpu:
             gname = _gpu_name()
             self.device_label = (gname + " · Vulkan") if gname else "Vulkan GPU"
@@ -469,7 +471,7 @@ class LlamaBackend:
                 raise BackendError("остановлено")
             if self.proc is not None and self.proc.poll() is not None:
                 tail = self._log_tail()
-                raise BackendError("llama-server завершился (код %s)%s" % (self.proc.returncode, (": " + tail) if tail else ""))
+                raise BackendError("Движок Minio завершился (код %s)%s" % (self.proc.returncode, (": " + tail) if tail else ""))
             try:
                 with urllib.request.urlopen(self.base + "/health", timeout=2) as r:
                     if r.status == 200:
@@ -477,7 +479,7 @@ class LlamaBackend:
             except Exception:
                 pass
             time.sleep(0.7)
-        raise BackendError("llama-server не ответил за %s с" % timeout)
+        raise BackendError("Движок Minio не ответил за %s с" % timeout)
 
     def _log_tail(self, n=3):
         try:
@@ -562,7 +564,7 @@ class LlamaBackend:
                 "default_max_tokens": DEFAULT_MAX_TOKENS,
                 "device": self.device_label,
                 "backend": self.backend_label,
-                "engine": "llama.cpp",
+                "engine": "Minio Engine",
                 "external": self.external,
             }
 
@@ -691,7 +693,7 @@ class LlamaBackend:
                 emsg = f"HTTP {e.code}"
             raise BackendError(str(emsg)[:400])
         except Exception as e:  # noqa: BLE001
-            raise BackendError(f"llama-server недоступен: {type(e).__name__}: {str(e)[:160]}")
+            raise BackendError(f"Движок Minio недоступен: {type(e).__name__}: {str(e)[:160]}")
         try:
             for raw_line in resp:
                 line = raw_line.decode("utf-8", "replace").strip()

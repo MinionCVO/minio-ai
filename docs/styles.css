@@ -490,6 +490,7 @@ a { color: var(--accent-text); }
 }
 .suggestion:hover { background: var(--surface-2); border-color: var(--border-strong); transform: translateY(-1px); }
 .suggestion:active { transform: translateY(0); }
+.suggestion-wide { grid-column: 1 / -1; }
 .sug-icon {
   width: 36px;
   height: 36px;
@@ -754,6 +755,21 @@ a { color: var(--accent-text); }
 .composer textarea::placeholder { color: var(--muted); opacity: 0.85; }
 .composer textarea:disabled { opacity: 0.55; cursor: default; }
 
+.composer-img-btn {
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease, transform 0.12s ease;
+}
+.composer-img-btn:hover { background: var(--surface-3); border-color: var(--accent); color: var(--text); }
+.composer-img-btn:active { transform: scale(0.95); }
 .send-btn {
   flex: 0 0 auto;
   width: 38px;
@@ -1148,6 +1164,41 @@ a { color: var(--accent-text); }
 .image-download { display: inline-flex; align-items: center; text-decoration: none; }
 .image-foot-note { margin: 12px 0 0; }
 .image-actions { margin-top: 12px; align-items: center; }
+
+/* Картинки в ленте чата */
+.msg-image {
+  margin-top: 8px;
+  max-width: 560px;
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+.msg-image img { display: block; width: 100%; height: auto; }
+.msg-image-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.msg-image-bar .image-meta { flex: 1 1 180px; min-width: 0; }
+.msg-image-bar .image-dl {
+  flex: 0 0 auto;
+  padding: 6px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+  font-size: 12px;
+  font-weight: 600;
+}
+.msg-image-bar .image-dl:hover { background: var(--surface-3); }
+.msg-image-pending { color: var(--muted); font-size: 13px; line-height: 1.5; }
 @media (max-width: 600px) {
   .image-options { grid-template-columns: 1fr; }
 }
